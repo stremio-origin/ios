@@ -579,11 +579,18 @@ static void on_login(int ok, const char *err, void *ud) { (void)ud; G.busy = 0;
     else g_error(2, err && *err ? err : T("Could not sign in. Try again.")); return; }
   phone_keyboard(0); if (!store_node("lib") || !cJSON_GetArraySize(store_node("lib"))) { store_set("accent", "logo"); accent_apply(); } /* an account signed in: its colours from each title's logo, to begin with */ sb_sync_addons(on_addons, NULL); sb_pull_library(on_lib, NULL); app_go(SCR_HOME, NULL, 1); }
 static void go_act(int a, int b) { (void)b; if (a == 1) { phone_keyboard(0); app_go(SCR_HOME, NULL, 1); return; } if (G.busy) return; G.err[0] = 0;
+#ifdef SB_IOS
+  pplat_login_fields_sync();
+#endif
   { const char *at = strchr(G.email, '@'); if (!G.email[0]) { g_error(0, T("Enter your email")); return; } if (!at || at == G.email || !strchr(at, '.')) { g_error(0, T("That email doesn\u2019t look right")); return; } }
   if (!G.pass[0]) { g_error(1, T("Enter your password")); return; } G.busy = 1; phone_keyboard(0); sb_login(G.email, G.pass, on_login, NULL); }
 static void g_changed(void) { if (G.err[0] && (G.errF == G.field || G.errF == 2)) G.err[0] = 0; } /* (typing again: the error goes) */
 static TEd gE, gP; static TEd *g_ed(void) { if (!gE.s) { gE.changed = gP.changed = g_changed; gE.s = G.email; gE.cap = sizeof G.email; gE.lower = 1; gE.kind = TED_EMAIL; gE.maxCh = 0; gP.kind = TED_PASS; gP.s = G.pass; gP.cap = sizeof G.pass; } return G.field ? &gP : &gE; }
 static void field2_act(int a, int b) { (void)b; G.field = a; phone_keyboard(1); }
+#ifdef SB_IOS
+void ph_login_field_began(int field) { field2_act(field, 0); }
+static void g_leave(void) { phone_keyboard(0); pplat_login_fields_remove(); }
+#endif
 static void g_text(const char *t) { char *f = G.field ? G.pass : G.email; if (G.err[0] && (G.errF == G.field || G.errF == 2)) G.err[0] = 0; /* typing again: it goes */ (void)f; ted_insert(g_ed(), t); }
 static Orbs gOrbs; static double gT0;
 static void g_enter(const void *p) { (void)p; bg_clear(); if (!G.email[0]) { const char *em = js_str(store_node("user"), "email", ""); if (*em) { snprintf(G.email, sizeof G.email, "%s", em); G.field = 1; } } /* (signed in before: its email already there) */ G.busy = 0; memset(&gOrbs, 0, sizeof gOrbs); orbs_place(&gOrbs, 0, 2.2f); gT0 = app_now(); }
@@ -613,6 +620,9 @@ static float g_link(float x, float y, const char *label, int px, int align, HitF
   text_draw(label, x0, y + h / 2 - text_line_height(px) / 2.0f, px, 600, WHITE_A(pr ? 255 : 175), 0, 0, ALIGN_LEFT); hit_act(x0 - 12, y, w + 24, h, act, a, 0); return w; }
 static void kb_off_act(int a, int b) { (void)a; (void)b; phone_keyboard(0); }
 static void g_draw(void) {
+#ifdef SB_IOS
+  pplat_login_fields_sync();
+#endif
   float t = (float)(app_now() - gT0), in = ease_apply(EASE_OUT, t / 0.7f);
   gfx_rect(0, 0, SB_W, SB_H, PAGE);
   { orbs_step(&gOrbs, app_dt(), 0, 1, 2.2f); Orbs w = gOrbs; for (int i = 0; i < 2; i++) { float ph = i * 2.1f; w.p[i][0] += sinf(t * 0.55f + ph) * SB_W * 0.07f; w.p[i][1] += cosf(t * 0.43f + ph * 1.3f) * SB_H * 0.05f; } /* the start screen's glows, drifting on */
@@ -655,8 +665,18 @@ static void g_draw(void) {
 static int g_key(int k) { char *f = G.field ? G.pass : G.email;
   if (SDL_IsTextInputActive() && ted_key(g_ed(), k)) return 1;
   if (k == K_BACK) { if (SDL_IsTextInputActive()) { if (f[0]) ted_backspace(g_ed()); else phone_keyboard(0); return 1; } if (phone_keyboard_on()) { phone_keyboard(0); return 1; } /* (the system's own field: it deletes itself; Back puts the keyboard away) */ app_quit(); return 1; }
-  if (k == K_OK) { if ((SDL_IsTextInputActive() || phone_keyboard_on()) && !G.field) { G.field = 1; return 1; } go_act(0, 0); return 1; } return 0; } /* (the email's Next: on to the password) */
-Screen phLogin = { g_enter, NULL, g_key, NULL, g_draw, NULL, NULL, g_text, NULL };
+  if (k == K_OK) { if ((SDL_IsTextInputActive() || phone_keyboard_on()) && !G.field) { G.field = 1;
+#ifdef SB_IOS
+    pplat_login_field_focus(1);
+#endif
+    return 1; } go_act(0, 0); return 1; } return 0; } /* (the email's Next: on to the password) */
+Screen phLogin = { g_enter,
+#ifdef SB_IOS
+  g_leave,
+#else
+  NULL,
+#endif
+  g_key, NULL, g_draw, NULL, NULL, g_text, NULL };
 
 /* ---- Search as a layer: it fades in over the page you are on, the keyboard comes up with it, Back fades it away ---- */
 static Tween sA; static int sOpen;

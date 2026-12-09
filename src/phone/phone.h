@@ -190,6 +190,15 @@ int   pplat_field_native(void);
 void  pplat_field_show(const void *owner, float x, float y, float w, float h, float fontPx, int bold, uint32_t col, const char *text, int kind, int maxCh); /* each frame it is focused, in pixels */
 int   pplat_field_take(char *out, int cap);  /* 1: its text changed (the whole text) */
 void  pplat_field_hide(void);
+#ifdef SB_IOS
+void  pplat_login_field_show(TEd *editor, float x, float y, float w, float h, float fontPx, int bold, uint32_t col, const char *hint, uint32_t hintCol);
+void  pplat_login_fields_sync(void);
+void  pplat_login_field_focus(int field);
+int   pplat_login_field_focused(void);
+void  pplat_login_fields_resign(void);
+void  pplat_login_fields_remove(void);
+void  ph_login_field_began(int field);
+#endif
 void  ph_native_field_frame(void);           /* each frame: a field not drawn last frame is put away */         /* its text changed by other means: the caret at its end */
 float poster_grid(const ItemList *l, float y, HitFn focus, int tag, int focusedIdx);
 int   ph_grid_cols(void);          /* poster_grid's columns at this width */

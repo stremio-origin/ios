@@ -87,3 +87,48 @@ windows); without one nothing changes. Applied by tools/ios/build-deps.sh to a c
  
          /* put the window on an external display if appropriate. */
          if (data.uiscreen != [UIScreen mainScreen]) {
+
+--- a/src/video/uikit/SDL_uikitviewcontroller.m
++++ b/src/video/uikit/SDL_uikitviewcontroller.m
+@@ -329,7 +329,7 @@
+                    name:UIKeyboardDidHideNotification
+                  object:nil];
+ #endif
+-    [center addObserver:self selector:@selector(textFieldTextDidChange:) name:UITextFieldTextDidChangeNotification object:nil];
++    [center addObserver:self selector:@selector(textFieldTextDidChange:) name:UITextFieldTextDidChangeNotification object:textField];
+ }
+
+ - (NSArray *)keyCommands
+@@ -403,7 +403,7 @@
+                       name:UIKeyboardDidHideNotification
+                     object:nil];
+ #endif
+-    [center removeObserver:self name:UITextFieldTextDidChangeNotification object:nil];
++    [center removeObserver:self name:UITextFieldTextDidChangeNotification object:textField];
+ }
+
+ /* reveal onscreen virtual keyboard */
+@@ -436,6 +436,11 @@
+
+ - (void)keyboardWillShow:(NSNotification *)notification
+ {
++    /* The embedding app may manage its own native keyboard. */
++    if (!SDL_GetHintBoolean(SDL_HINT_ENABLE_SCREEN_KEYBOARD, SDL_TRUE)) {
++        return;
++    }
++
+     BOOL shouldStartTextInput = NO;
+ #if !TARGET_OS_TV
+     CGRect kbrect;
+@@ -468,6 +473,11 @@
+
+ - (void)keyboardWillHide:(NSNotification *)notification
+ {
++    /* The embedding app may manage its own native keyboard. */
++    if (!SDL_GetHintBoolean(SDL_HINT_ENABLE_SCREEN_KEYBOARD, SDL_TRUE)) {
++        return;
++    }
++
+     BOOL shouldStopTextInput = NO;
+
+     if (SDL_IsTextInputActive() && !showingKeyboard && !rotatingOrientation) {

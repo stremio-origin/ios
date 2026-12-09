@@ -217,6 +217,8 @@ static void draw_scale_watch(double workSec, double period) {
 /* ---- plat.h ---- */
 extern void ios_crash_start(const char *dataDir);
 void plat_pre_init(const char *appId) { (void)appId;
+    /* Native UIKit fields own the keyboard, including Password AutoFill. */
+    SDL_SetHintWithPriority(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0", SDL_HINT_OVERRIDE);
   @autoreleasepool {
     setvbuf(stderr, NULL, _IOLBF, 0); if (pipe(logPipe) == 0) { dup2(logPipe[1], 2); pthread_t th; if (!pthread_create(&th, NULL, log_thread, NULL)) pthread_detach(th); }
     NSFileManager *fm = NSFileManager.defaultManager;
@@ -684,7 +686,112 @@ void pplat_field_show(const void *owner, float x, float y, float w, float h, flo
   UIFont *f = [UIFont systemFontOfSize:fontPx / s weight:bold ? UIFontWeightBold : UIFontWeightMedium]; if (![sbF.font isEqual:f]) sbF.font = f;
   sbF.textColor = [UIColor colorWithRed:((col >> 16) & 255) / 255.0 green:((col >> 8) & 255) / 255.0 blue:(col & 255) / 255.0 alpha:1]; sbF.tintColor = [UIColor colorWithRed:0xb7 / 255.0 green:0x94 / 255.0 blue:1 alpha:1];
   if (!fresh && strcmp(sbF.text.UTF8String ?: "", text ? text : "") && !sbFChanged) sbF.text = @(text ? text : ""); /* (changed by the app: cleared, a link pasted) */
-  if (!sbF.isFirstResponder) [sbF becomeFirstResponder]; }
+  /* The render loop only positions the active editor. Focus it once when opened or switched,
+     otherwise UIKit cannot hand focus to the system Password AutoFill picker. */
+  if (fresh && !sbF.isFirstResponder) [sbF becomeFirstResponder]; }
 int pplat_field_take(char *out, int cap) { if (!sbFChanged) return 0; sbFChanged = 0; snprintf(out, (size_t)cap, "%s", sbFBuf); return 1; }
-static int ios_field_up(void) { return sbF && sbF.isFirstResponder; }
+static int ios_field_up(void) { return sbF.isFirstResponder || pplat_login_field_focused(); }
 void pplat_field_hide(void) { if (!sbF || !sbF.superview) return; [sbF resignFirstResponder]; [sbF removeFromSuperview]; sbFOwner = NULL; sbFChanged = 0; }
+
+/* Keep the two AutoFill targets attached for the lifetime of the sign-in form.
+   UIKit may update both fields during a picker round-trip, including the inactive one. */
+@interface SBLoginField : SBField
+@property(nonatomic) TEd *editor;
+@property(nonatomic) int index;
+- (void)syncToEditor;
+@end
+static SBLoginField *loginFields[2];
+
+@implementation SBLoginField
+- (void)textFieldDidBeginEditing:(UITextField *)field {
+    (void)field;
+    ph_login_field_began(self.index);
+}
+
+- (BOOL)textField:(UITextField *)field shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)replacement {
+    NSString *next = [(field.text ?: @"") stringByReplacingCharactersInRange:range withString:replacement];
+    return [next lengthOfBytesUsingEncoding:NSUTF8StringEncoding] < (NSUInteger)self.editor->cap;
+}
+
+- (void)syncToEditor {
+    TEd *editor = self.editor;
+    if (self.markedTextRange) return;
+    const char *text = self.text.UTF8String ?: "";
+    size_t len = strlen(text);
+    if (len >= (size_t)editor->cap) {
+        self.text = @(editor->s);
+        return;
+    }
+    int changed = 0;
+    for (size_t i = 0; i <= len; i++) {
+        char c = text[i];
+        if (editor->lower && c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        changed |= editor->s[i] != c;
+        editor->s[i] = c;
+    }
+    if (changed) {
+        ted_reset(editor);
+        if (editor->changed) editor->changed();
+    }
+}
+@end
+
+void pplat_login_field_show(TEd *editor, float x, float y, float w, float h, float fontPx, int bold,
+                           uint32_t col, const char *hint, uint32_t hintCol) {
+    int index = editor->kind == TED_PASS;
+    SBLoginField *field = loginFields[index];
+    if (!field) {
+        field = [[SBLoginField alloc] initWithFrame:CGRectZero];
+        field.index = index;
+        field.editor = editor;
+        field.delegate = field;
+        field.secureTextEntry = index;
+        field.textContentType = index ? UITextContentTypePassword : UITextContentTypeUsername;
+        field.keyboardType = index ? UIKeyboardTypeDefault : UIKeyboardTypeEmailAddress;
+        field.returnKeyType = index ? UIReturnKeyDone : UIReturnKeyNext;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+        field.spellCheckingType = UITextSpellCheckingTypeNo;
+        field.backgroundColor = UIColor.clearColor;
+        field.textColor = [UIColor colorWithRed:((col >> 16) & 255) / 255.0
+                                          green:((col >> 8) & 255) / 255.0 blue:(col & 255) / 255.0 alpha:1];
+        field.tintColor = [UIColor colorWithRed:0xb7 / 255.0 green:0x94 / 255.0 blue:1 alpha:1];
+        field.attributedPlaceholder = [[NSAttributedString alloc] initWithString:@(hint) attributes:@{
+            NSForegroundColorAttributeName: [UIColor colorWithRed:((hintCol >> 16) & 255) / 255.0
+                green:((hintCol >> 8) & 255) / 255.0 blue:(hintCol & 255) / 255.0 alpha:(hintCol >> 24) / 255.0]
+        }];
+        field.accessibilityLabel = @(hint);
+        field.text = @(editor->s);
+        loginFields[index] = field;
+        [gVC.view addSubview:field];
+    }
+    float scale = ios_draw_scale();
+    if (scale <= 0) scale = 1;
+    field.frame = CGRectMake(x / scale, y / scale, w / scale, h / scale);
+    UIFont *font = [UIFont systemFontOfSize:fontPx / scale weight:bold ? UIFontWeightBold : UIFontWeightMedium];
+    if (![field.font isEqual:font]) field.font = font;
+}
+
+void pplat_login_fields_sync(void) {
+    [loginFields[0] syncToEditor];
+    [loginFields[1] syncToEditor];
+}
+
+void pplat_login_field_focus(int field) { [loginFields[field] becomeFirstResponder]; }
+
+int pplat_login_field_focused(void) {
+    return loginFields[0].isFirstResponder || loginFields[1].isFirstResponder;
+}
+
+void pplat_login_fields_resign(void) {
+    [loginFields[0] resignFirstResponder];
+    [loginFields[1] resignFirstResponder];
+    pplat_login_fields_sync();
+}
+
+void pplat_login_fields_remove(void) {
+    for (int i = 0; i < 2; i++) {
+        [loginFields[i] removeFromSuperview];
+        loginFields[i] = nil;
+    }
+}
