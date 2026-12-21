@@ -1,6 +1,6 @@
 #!/bin/bash
 # Opens the phone app's Mac preview as a real Mac app (in front, in the Dock), sized as a device.
-# Usage: tools/phone/mac-preview.sh [phone|tablet|tablet-wide|phone-wide]
+# Usage: tools/phone/mac-preview.sh [phone|tablet|tablet-wide|phone-wide|duo|duo-wide|duo-closed]
 set -e
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 case "${1:-tablet}" in
@@ -8,7 +8,10 @@ case "${1:-tablet}" in
   phone-wide)  W=900x405;  D=2 ;;
   tablet)      W=560x896;  D=1.4 ;;   # a 10-inch tablet, upright, in a window that fits a laptop's screen
   tablet-wide) W=896x560;  D=1.4 ;;
-  *) echo "usage: $0 [phone|tablet|tablet-wide|phone-wide]"; exit 2 ;;
+  duo)         W=669x951;  D=2; X="SB_UNFOLDED=1 SB_INSETS=0,20,0,60" ;;   # an iPhone Duo open, upright and sideways, and closed: its points, with a strip on the right to try (a stand-in: iOS gives the real one)
+  duo-wide)    W=951x669;  D=2; X="SB_UNFOLDED=1 SB_INSETS=0,20,0,60" ;;
+  duo-closed)  W=466x678;  D=2; X="SB_INSETS=0,20,0,60" ;;
+  *) echo "usage: $0 [phone|tablet|tablet-wide|phone-wide|duo|duo-wide|duo-closed]"; exit 2 ;;
 esac
 APP="$ROOT/build/phone-mac/Stremio Origin Preview.app"
 mkdir -p "$APP/Contents/MacOS"
@@ -22,6 +25,6 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 P
-printf '#!/bin/bash\ncd "%s"\nexport SB_SHOW=1 SB_ASSETS=assets SB_WINDOW=%s SB_DENSITY=%s\nexec "%s/build/phone-mac/stremioorigin-phone"\n' "$ROOT" "$W" "$D" "$ROOT" > "$APP/Contents/MacOS/run"
+printf '#!/bin/bash\ncd "%s"\nexport SB_SHOW=1 SB_ASSETS=assets SB_WINDOW=%s SB_DENSITY=%s %s\nexec "%s/build/phone-mac/stremioorigin-phone"\n' "$ROOT" "$W" "$D" "${X:-}" "$ROOT" > "$APP/Contents/MacOS/run"
 chmod +x "$APP/Contents/MacOS/run"
 open -n "$APP"

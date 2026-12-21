@@ -218,6 +218,9 @@ int  cast_from_player(const Stream *s, const char *type, const char *id, const c
 /* ---- the platform's phone part ---- */
 float pplat_density(void);
 void  pplat_insets(float *top, float *bottom);
+void  pplat_insets_lr(float *left, float *right); /* each side on its own, in pixels (nothing where a platform has none) */
+int   pplat_unfolded(void);        /* a foldable phone open, the app over the whole inner screen (an iPhone Duo): the tablet's layout both ways up */
+void  phone_sides(int *left, int *right); /* the strips the page keeps out of now, in pixels (phone_layout) */
 float pplat_keyboard(void);          /* the keyboard's height in pixels (0 = down) */
 extern float KB_H;                   /* the keyboard's height in units: what sits at the bottom rides above it */
 int   pplat_open_player(const char *url, const char *title, const char *headers, double startSec, const char *key);

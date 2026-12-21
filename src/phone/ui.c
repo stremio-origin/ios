@@ -186,9 +186,9 @@ extern float ph_px_per_unit(void);
 int ted_field(TEd *e, float x, float y, float w, float h, int px, int weight, uint32_t col, const char *hint, uint32_t hintCol, int focused, int secret) {
   int slot = ted_slot(e); e->px = px; e->weight = weight; e->secret = secret; e->lx = x; e->lw = w;
   if (focused && pplat_field_native()) { /* the system's own field over this one: the phone's typing, as every app's */
-    float sx = x, sy = y, ex = x + w, ey = y + h; gfx_to_screen(&sx, &sy); gfx_to_screen(&ex, &ey); float k = ph_px_per_unit();
+    float sx = x, sy = y, ex = x + w, ey = y + h; gfx_to_screen(&sx, &sy); gfx_to_screen(&ex, &ey); float k = ph_px_per_unit(); int sl, sr; phone_sides(&sl, &sr); /* (the page after the screen's left strip, on a foldable) */
     int kind = e->kind ? e->kind : secret ? TED_PASS : e->lower ? TED_EMAIL : TED_TEXT;
-    pplat_field_show(e, sx * k, sy * k, (ex - sx) * k, (ey - sy) * k, px * (ey - sy) / (h > 0 ? h : 1) * k, weight >= 700, col, e->s, kind, e->maxCh); nfDrawn = 1; nfUp = 1;
+    pplat_field_show(e, sl + sx * k, sy * k, (ex - sx) * k, (ey - sy) * k, px * (ey - sy) / (h > 0 ? h : 1) * k, weight >= 700, col, e->s, kind, e->maxCh); nfDrawn = 1; nfUp = 1;
     { char nb[1024]; if (pplat_field_take(nb, sizeof nb)) { if (e->lower) for (char *q = nb; *q; q++) if (*q >= 'A' && *q <= 'Z') *q = (char)(*q + 32); /* (an email: small letters, as typed before) */ snprintf(e->s, (size_t)e->cap, "%s", nb); ted_reset(e); e->focused = 1; if (e->changed) e->changed(); } }
     if (!e->s[0] && hint && *hint) { float lh = text_line_height(px); text_draw(hint, x, y + h / 2 - lh / 2.0f, px, weight, hintCol, 0, w - 6, ALIGN_LEFT); } /* (its hint in the app's words, the system's field over it empty) */
     e->focused = 1; return 0; }

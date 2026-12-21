@@ -73,8 +73,8 @@ int pplat_air_button(void) { if (!det) return 0; int r = ios_air_route(NULL, 0);
 static UIButton *find_button(UIView *v) { for (UIView *s in v.subviews) { if ([s isKindOfClass:UIButton.class]) return (UIButton *)s; UIButton *b = find_button(s); if (b) return b; } return nil; }
 /* pressed: iOS's own list, from where the button is (layout units) */
 void pplat_air_pick(float x, float y, float w, float h) { @autoreleasepool {
-  UIWindow *win = ios_window(); if (!win) return; extern float sb_layout_w, sb_layout_h; CGSize s = win.bounds.size; float kx = (float)s.width / sb_layout_w, ky = (float)s.height / sb_layout_h;
-  CGRect r = CGRectMake(x * kx, y * ky, w * kx, h * ky);
+  UIWindow *win = ios_window(); if (!win) return; extern float sb_layout_w, sb_layout_h; extern CGRect ios_page_rect(void); CGRect pg = ios_page_rect(); CGSize s = pg.size; float kx = (float)s.width / sb_layout_w, ky = (float)s.height / sb_layout_h;
+  CGRect r = CGRectMake(pg.origin.x + x * kx, y * ky, w * kx, h * ky);
   if (!picker) { picker = [[AVRoutePickerView alloc] initWithFrame:r]; picker.delegate = air; picker.alpha = 0.02f; picker.userInteractionEnabled = NO; /* (out of sight, never in the way of a finger: the app's own button is the one seen) */
     if (@available(iOS 13.0, *)) picker.prioritizesVideoDevices = YES; /* (TVs first) */ [win addSubview:picker]; }
   picker.frame = r; [win bringSubviewToFront:picker]; UIButton *b = find_button(picker);

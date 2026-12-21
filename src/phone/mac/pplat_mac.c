@@ -3,7 +3,11 @@
 #include <stdlib.h>
 #include "phone/phone.h"
 float pplat_density(void) { const char *d = getenv("SB_DENSITY"); return d && atof(d) > 0 ? (float)atof(d) : 2; } /* SB_DENSITY: another device in a window that fits the screen (1.4: a 10-inch tablet in a 560x896 window) */
-void pplat_insets(float *top, float *bottom) { *top = 0; *bottom = 0; }
+/* SB_INSETS="top,bottom,left,right" in points: a phone's bars, a foldable's strip on one side (the iPhone Duo's); SB_UNFOLDED=1: that foldable open */
+static void ins(float *o) { static float v[4]; static int got; if (!got) { got = 1; const char *e = getenv("SB_INSETS"); if (e) sscanf(e, "%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3]); } for (int i = 0; i < 4; i++) o[i] = v[i] * pplat_density(); }
+void pplat_insets(float *top, float *bottom) { float v[4]; ins(v); *top = v[0]; *bottom = v[1]; }
+void pplat_insets_lr(float *left, float *right) { float v[4]; ins(v); *left = v[2]; *right = v[3]; }
+int pplat_unfolded(void) { const char *e = getenv("SB_UNFOLDED"); return e && atoi(e) > 0; }
 int pplat_open_player(const char *url, const char *title, const char *headers, double startSec, const char *key) {
   fprintf(stderr, "[play] phone player: %s (%s) from %.0f s, key %s%s%s\n", url, title, startSec, key, headers && *headers ? ", headers " : "", headers ? headers : ""); return 1; }
 int pplat_open_external_with(const char *url, const char *title, const char *pkg) { fprintf(stderr, "[play] another app (%s): %s (%s)\n", pkg && *pkg ? pkg : "ask", url, title); return 1; }

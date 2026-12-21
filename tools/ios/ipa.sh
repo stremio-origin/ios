@@ -12,11 +12,17 @@ VER="$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$ROOT/ios/appinfo.json" | 
 ART="$B/art"; [ -f "$ART/launchimages.plistpart" ] && [ "$ART/launchimages.plistpart" -nt "$ROOT/tools/ios/make-icons.py" ] || python3 "$ROOT/tools/ios/make-icons.py" "$ART"
 P="$B/pkg"; APP="$P/Payload/StremioOrigin.app"; rm -rf "$P"; mkdir -p "$APP/Frameworks"
 cp "$B/StremioOrigin" "$APP/StremioOrigin"; chmod 755 "$APP/StremioOrigin"; printf 'APPL????' > "$APP/PkgInfo"
-python3 - "$ROOT/ios/Info.plist" "$APP/Info.plist" "$VER" "$BUILD" "$MIN" "$ART/launchimages.plistpart" <<'PY'
+# the SDK the program was linked with: one of iOS 27 on starts no app without scenes, a phone's included, and only one of
+# 27.1 on gives an iPhone Duo's whole screen. With an older SDK the scene manifest stays the iPad's alone
+SDKV="$(otool -l "$B/StremioOrigin" | awk '$1 == "sdk" && !n++ {print $2}')"
+python3 - "$ROOT/ios/Info.plist" "$APP/Info.plist" "$VER" "$BUILD" "$MIN" "$ART/launchimages.plistpart" "${SDKV:-0}" <<'PY'
 import sys, plistlib
-src, dst, ver, build, minos, part = sys.argv[1:7]
+src, dst, ver, build, minos, part, sdkv = sys.argv[1:8]
 s = open(src).read().replace('@VERSION@', ver).replace('@BUILD@', build).replace('@MINOS@', minos).replace('@LAUNCHIMAGES@', open(part).read())
-plistlib.dump(plistlib.loads(s.encode()), open(dst, 'wb'), fmt=plistlib.FMT_BINARY)
+p = plistlib.loads(s.encode())
+if int(sdkv.split('.')[0] or 0) >= 27: # (a phone: one window, in a scene)
+    m = dict(p['UIApplicationSceneManifest~ipad']); m['UIApplicationSupportsMultipleScenes'] = False; p['UIApplicationSceneManifest'] = m
+plistlib.dump(p, open(dst, 'wb'), fmt=plistlib.FMT_BINARY)
 PY
 python3 - "$ROOT/ios/infoplist-strings.json" "$APP" <<'PY'   # Info.plist's words (the local network question) in each language: <lproj>.lproj/InfoPlist.strings
 import sys, json, os, plistlib

@@ -37,6 +37,7 @@ static GLuint curTex, curTex2; /* curTex2: the liquid glass's frosted copy (unit
 static int batchOpaque = 1, blendOn = 1;
 static GLuint vbos[3]; static int vboCur; static GLsizeiptr vboOff, vboCap; static double flushMs; static int flushN; /* three streaming buffers in turn: the GPU may still read the last frame's */
 static int surfW, surfH;
+static int sideL, sideR; /* a strip on the surface's left and right that the page keeps out of, in pixels (gfx_sides) */
 static float scl = 1.0f;
 static int drawCalls, quadsDrawn;
 
@@ -184,7 +185,9 @@ int gfx_init(int w, int h) {
   fprintf(stderr, "[gfx] %s | %s | %s\n", glGetString(GL_VENDOR), glGetString(GL_RENDERER), glGetString(GL_VERSION));
   return 1;
 }
-void gfx_resize(int w, int h) { surfW = w; surfH = h; scl = (float)w / SB_W; glViewport(0, 0, w, h); }
+void gfx_sides(int left, int right) { sideL = left; sideR = right; }
+void gfx_resize(int w, int h) { surfW = w - sideL - sideR; surfH = h; scl = (float)surfW / SB_W; glViewport(sideL, 0, surfW, h); }
+static int page_x(void) { return curFbo == screenFbo ? sideL : 0; } /* where the page starts across: on the screen after its left strip, in a picture of its own at 0 */
 float gfx_scale(void) { return scl; }
 int gfx_draw_calls(void) { return drawCalls; }
 static long poolBytes, texBytes; static int npool, texCount;
@@ -257,14 +260,14 @@ static void apply_clip(void) {
   gfx_flush();
   if (nclip) { int x = (int)floorf(curClip.x * scl), y = (int)floorf(curClip.y * scl), w = (int)ceilf((curClip.x + curClip.w) * scl) - x, h = (int)ceilf((curClip.y + curClip.h) * scl) - y;
     if (w < 0) w = 0; if (h < 0) h = 0;
-    glEnable(GL_SCISSOR_TEST); glScissor(x, surfH - y - h, w, h); }
+    glEnable(GL_SCISSOR_TEST); glScissor(page_x() + x, surfH - y - h, w, h); }
   else glDisable(GL_SCISSOR_TEST);
 }
 void gfx_invalidate_state(void) { curProg = -1; curTex = 0; } /* someone else drew with raw GL: the next batch sets everything again */
 double gfx_flush_ms(int reset) { double v = flushN ? flushMs : 0; if (reset) { flushMs = 0; flushN = 0; } return v; }
 void gfx_set_screen_fbo(GLuint fbo) { if (curFbo == screenFbo) curFbo = fbo; screenFbo = fbo; }
 void gfx_begin(uint32_t c) {
-  glBindFramebuffer(GL_FRAMEBUFFER, screenFbo); curFbo = screenFbo; sd = 0; glViewport(0, 0, surfW, surfH); /* (each frame: a blit or a turn may have left another) */
+  glBindFramebuffer(GL_FRAMEBUFFER, screenFbo); curFbo = screenFbo; sd = 0; glViewport(sideL, 0, surfW, surfH); /* (each frame: a blit or a turn may have left another) */
   scrDirty = 0; frameCounter++; pool_age(); vboCur = (vboCur + 1) % 3; if (clientVtx != 1) bind_buf(vbos[vboCur]); vboOff = 0; /* this frame's buffer: the GPU finished with it two frames ago */
   nvtx = 0; curProg = -1; curTex = 0; nclip = 0; nopac = 0; curOpac = 1; noff = 0; curOx = curOy = 0; nsc = 0; curSx = curSy = 1; drawCalls = quadsDrawn = 0; fillFrames++;
   glDisable(GL_SCISSOR_TEST);
@@ -641,7 +644,7 @@ void gfx_target_end(void) {
   gfx_flush(); sd--;
   #define saved savedS[sd]
   saved.on = 0; tgtOn = sd > 0; fadeOff = sd > 0;
-  glBindFramebuffer(GL_FRAMEBUFFER, saved.fbo); curFbo = saved.fbo; surfW = saved.surfW; surfH = saved.surfH; scl = saved.scl; glViewport(0, 0, surfW, surfH);
+  glBindFramebuffer(GL_FRAMEBUFFER, saved.fbo); curFbo = saved.fbo; surfW = saved.surfW; surfH = saved.surfH; scl = saved.scl; glViewport(page_x(), 0, surfW, surfH);
   nclip = saved.nclip; nopac = saved.nopac; noff = saved.noff; nsc = saved.nsc; curOpac = saved.curOpac; curOx = saved.curOx; curOy = saved.curOy;
   curSx = saved.curSx; curSy = saved.curSy; curSox = saved.curSox; curSoy = saved.curSoy; curClip = saved.curClip;
   memcpy(clips, saved.clips, sizeof clips); memcpy(opac, saved.opac, sizeof opac); memcpy(offx, saved.offx, sizeof offx); memcpy(offy, saved.offy, sizeof offy); memcpy(scx, saved.scx, sizeof scx); memcpy(scy, saved.scy, sizeof scy); memcpy(sox, saved.sox, sizeof sox); memcpy(soy, saved.soy, sizeof soy); memcpy(scOx, saved.scOx, sizeof scOx); memcpy(scOy, saved.scOy, sizeof scOy);

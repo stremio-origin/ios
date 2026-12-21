@@ -142,6 +142,7 @@ static int is_pad(void) { return UIDevice.currentDevice.userInterfaceIdiom == UI
    window each time, never the device type or UIScreen: a fold resizes the app in the middle of a session */
 static int no_turn(void) { if (is_pad()) return 1; if (!gWin) return 0; CGSize b = gWin.bounds.size; return fmin(b.width, b.height) >= 600; } /* an iPad: the player never turns it (it plays upright too, and in any window) */
 int pplat_ipad(void) { return is_pad(); } /* (the words that name the device: ph_td) */
+int pplat_unfolded(void) { return !is_pad() && no_turn(); } /* (an iPhone Duo open; half of its screen, in Split View, is a phone's window) */
 int pplat_tablet_device(void) { return no_turn(); } /* (phone.c: the player's iPad layout, whatever the window's size) */
 static void ios_turn_landscape(int tries) API_AVAILABLE(ios(16.0));
 static void push_back(void) { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.keysym.sym = SDLK_AC_BACK; e.key.keysym.scancode = SDL_SCANCODE_AC_BACK; SDL_PushEvent(&e); e.type = SDL_KEYUP; e.key.state = SDL_RELEASED; SDL_PushEvent(&e); }
@@ -198,7 +199,7 @@ static int touch_watch(void *ud, SDL_Event *e) { (void)ud;
    fewer, nor under 1.5 on any; room to spare for four seconds steps it back up. A fast phone stays sharp, an old one
    stays smooth. ---- */
 static float drawScale; /* 0: not set yet (the screen's own) */
-float ios_draw_scale(void) { return drawScale > 0 ? drawScale : (float)UIScreen.mainScreen.nativeScale; }
+float ios_draw_scale(void) { if (drawScale > 0) return drawScale; float k = gVC ? (float)gVC.view.contentScaleFactor : 0; return k > 0 ? k : (float)UIScreen.mainScreen.nativeScale; } /* (the view's own once it is up: an iPhone Duo's two screens have different scales, and the drawing keeps the one it was made with) */
 static void draw_scale_set(float k) {
   UIView *v = gVC.view; if (!v || fabsf(k - ios_draw_scale()) < 0.01f) return;
   float was = ios_draw_scale(); drawScale = k; v.contentScaleFactor = k; [v setNeedsLayout]; [v layoutIfNeeded];
@@ -327,6 +328,7 @@ int plat_panel_lines(void) { CGRect r = UIScreen.mainScreen.nativeBounds; return
 /* ---- the phone's part ---- */
 float pplat_density(void) { return ios_draw_scale(); } /* pixels a point (of the drawing: see "the drawing's resolution"): a point is Android's dp */
 void pplat_insets_lr(float *left, float *right) { *left = 0; *right = 0; if (!gWin) return; UIEdgeInsets s = gWin.safeAreaInsets; CGFloat k = ios_draw_scale(); *left = (float)(s.left * k); *right = (float)(s.right * k); } /* each side on its own: on a foldable they differ (a camera on one edge) */
+CGRect ios_page_rect(void) { if (!gWin) return CGRectZero; CGRect b = gWin.bounds; int l, r; phone_sides(&l, &r); CGFloat k = ios_draw_scale(); if (k <= 0) return b; return CGRectMake(l / k, 0, b.size.width - (l + r) / k, b.size.height); } /* where the page is in the window, in points: all of it, but for a foldable's strip */
 void pplat_insets(float *top, float *bottom) { *top = 0; *bottom = 0; if (!gWin) return;
   UIEdgeInsets s = gWin.safeAreaInsets; CGFloat k = ios_draw_scale(); *top = (float)(s.top * k); *bottom = (float)(s.bottom * k); }
 int pplat_hw_keyboard(void) { if (@available(iOS 14.0, *)) return GCKeyboard.coalescedKeyboard != nil; return 0; } /* a hardware keyboard attached (a Magic Keyboard, a Bluetooth one) */

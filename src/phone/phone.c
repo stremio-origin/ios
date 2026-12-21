@@ -27,8 +27,18 @@ static float top_room(void);
 #include "ui/face.h"
 static int lastDw, lastDh; int phPlayerLayout; /* the player is up: its own sideways rows */
 static int tabRaw; /* the size makes it a tablet (decided in phone_layout, before its units grow upright) */
+/* An iPhone Duo (or another foldable) keeps its status bar or its camera on one edge of the screen, not at the top: the
+   page is laid out in what is left, the strip in the page's colour. Only when the two sides differ: a phone sideways
+   has the same on both, and stays as it was */
+__attribute__((weak)) void pplat_insets_lr(float *left, float *right) { *left = 0; *right = 0; }
+__attribute__((weak)) int pplat_unfolded(void) { return 0; } /* (a foldable phone open, the app over the whole inner screen) */
+static int sideL, sideR; /* the strips, in pixels */
+static void sides_ask(int dw, int *l, int *r) { float a = 0, b = 0; pplat_insets_lr(&a, &b); if (fabsf(a - b) < 1) a = b = 0; float m = dw / 4.0f; *l = (int)(clampf(a, 0, m) + 0.5f); *r = (int)(clampf(b, 0, m) + 0.5f); }
+void phone_sides(int *left, int *right) { *left = sideL; *right = sideR; }
+static float page_nx(float nx) { int pw = lastDw - sideL - sideR; return pw > 0 && (sideL || sideR) ? (nx * lastDw - sideL) / pw : nx; } /* a touch, 0..1 across the window, as 0..1 across the page */
+float phone_win_nx(float nx) { int pw = lastDw - sideL - sideR; return pw > 0 && (sideL || sideR) ? (nx * pw + sideL) / lastDw : nx; } /* (and back: the scripted fingers of development) */
 static int tab_off(void) { static int off = -1; if (off < 0) off = getenv("SB_NOTABLET") != NULL; return off; }
-int ph_tablet(void) { return !tab_off() && !phPlayerLayout && tabRaw; } /* a regular width (an iPad, a tablet, an unfolded phone, upright or sideways; not Split View's halves (a 13" half is 1204 across), Slide Over or a phone sideways; an iPad mini upright, 1302, is one): the tablet's own layout, top tab bar and sidebar. Only the size decides (1250 by 950 units at a phone's 1.75 a dp), so a window resized in Stage Manager follows */
+int ph_tablet(void) { return !tab_off() && !phPlayerLayout && tabRaw; } /* a regular width (an iPad, a tablet, an unfolded phone, upright or sideways; not Split View's halves (a 13" half is 1204 across), Slide Over or a phone sideways; an iPad mini upright, 1302, is one): the tablet's own layout, top tab bar and sidebar. Only the size decides (1250 by 950 units at a phone's 1.75 a dp), so a window resized in Stage Manager follows. An iPhone Duo open is one too, both ways up (phone_layout: tab_size) */
 int ph_tabw(void) { return !phPlayerLayout && SB_W > SB_H && SB_H >= 950; } /* a tablet (or an unfolded phone) held sideways: the pages laid out as a hub; a phone sideways is never this tall */
 int ph_tablet_seen(void) { static int seen; if (ph_tablet()) seen = 1; return seen; } /* a tablet's layout was up once: an iPad (or a tablet) even in a narrow window now, never a phone */
 float ph_tk(void) { return 1; } /* (a tablet upright: its units grow as they do sideways now (phone_layout), so its cards and rows need no growing of their own) */
@@ -43,7 +53,10 @@ int phone_player_turning(void) { return phPlayerLayout && !padPl && lastDh > las
 void phone_relayout(void) { if (phPlayerLayout && lastDh > lastDw && !pad_dev(lastDw, lastDh)) turnAt = app_now(); if (lastDw > 0) { phone_layout(lastDw, lastDh); gfx_resize(lastDw, lastDh); } } /* the player opened or closed: its own layout or the pages', and the drawing's scale with it (the screen's shape may not change, so no resize comes to do it: the pages drawn at the player's scale, small in a corner, touches off) */
 static float colX, colR; static int colOn, colPane; /* (a sheet in its column: below; colR: the room on its right; colPane: a pane of a split page, its own drags) */
 #define FULLW (SB_W + (colOn ? colX + colR : 0)) /* the whole screen's width, a sheet in its column or not */
-void phone_layout(int dw, int dh) { lastDw = dw; lastDh = dh; padPl = phPlayerLayout && pad_dev(dw, dh);
+/* a foldable open is a tablet whichever way it is held: the iPhone Duo's inner screen upright is 669 points across (1170
+   units), under the width that tells a tablet from half of a 13" iPad (1204), so its size alone can't say */
+static int tab_size(float w, float h) { return (w >= 1250 && h >= 950) || (pplat_unfolded() && fminf(w, h) >= 900); }
+void phone_layout(int dw, int dh) { lastDw = dw; lastDh = dh; sides_ask(dw, &sideL, &sideR); gfx_sides(sideL, sideR); const int surf = dw; dw -= sideL + sideR; padPl = phPlayerLayout && pad_dev(dw, dh);
   if (padPl) { /* the player on a tablet, any shape (upright, sideways, a window of Stage Manager): the phone's player
                   units (900 rows over a 430 pt phone) grown a little with the screen (held further off: 11" an eighth,
                   13" a fifth), the short side deciding both ways so a turn keeps their size; never fewer than 960
@@ -53,16 +66,16 @@ void phone_layout(int dw, int dh) { lastDw = dw; lastDh = dh; padPl = phPlayerLa
   else if (dw > dh && !phPlayerLayout) { /* sideways, the pages: the same size of things as upright (1.75 units per dp), more room across */
     float d = pplat_density(); pxPerUnit = d > 0 ? d / 1.75f : 1; if (pxPerUnit < 0.5f) pxPerUnit = 0.5f;
     { float uh = dh / pxPerUnit; if (uh > TABW_H) { float th = TABW_H + (uh - TABW_H) * 0.4f; pxPerUnit = dh / th; } } /* a tablet held sideways: things grow with the screen (held further off than a phone), 7" as it was, a 10" a fifth bigger, a 13" a third */
-    sb_layout_w = floorf(dw / pxPerUnit); sb_layout_h = floorf(dh / pxPerUnit); tabRaw = sb_layout_w >= 1250 && sb_layout_h >= 950; }
+    sb_layout_w = floorf(dw / pxPerUnit); sb_layout_h = floorf(dh / pxPerUnit); tabRaw = tab_size(sb_layout_w, sb_layout_h); }
   else if (dw > dh) { sb_layout_h = 900; sb_layout_w = floorf(900.0f * dw / dh); pxPerUnit = dh / 900.0f; tabRaw = 0; } /* sideways (a film): the TV player's layout, in 900 rows (a fifth bigger than the TV's 1080: a phone is held close but it is small) */
   else { /* upright: 1.75 units per dp, so every phone shows things at the same physical size (720 on a 411 dp phone); a
             tablet or an unfolded phone gets more room, not bigger things */
     float d = pplat_density(); float dp = d > 0 ? dw / d : 411; sb_layout_w = floorf(clampf(dp * 1.75f, 640, 1800)); pxPerUnit = dw / sb_layout_w; sb_layout_h = floorf(dh / pxPerUnit);
-    tabRaw = !phPlayerLayout && sb_layout_w >= 1250 && sb_layout_h >= 950;
+    tabRaw = !phPlayerLayout && tab_size(sb_layout_w, sb_layout_h);
     if (tabRaw && !tab_off() && sb_layout_w > TABW_H) { sb_layout_w = floorf(TABW_H + (sb_layout_w - TABW_H) * 0.4f); pxPerUnit = dw / sb_layout_w; sb_layout_h = floorf(dh / pxPerUnit); } } /* a tablet upright: things grow as they do sideways (the short side decides both ways), so a turn keeps their size: 11" a fifth bigger, 13" a third; the mini (1302 across) stays a tablet, a 13" Split View half (1204) a phone */
   float t, b; pplat_insets(&t, &b); insT0 = t / pxPerUnit; INS_T = insT0 + top_room(); INS_B = b / pxPerUnit; insAt = app_now();
-  video_set_surface(dw, dh); extern void player_layout_changed(void); player_layout_changed(); /* the picture placed for the new shape (the plane reads it in the new pixels) */
-  fprintf(stderr, "[phone] layout %.0fx%.0f for %dx%d, bars %.0f / %.0f\n", sb_layout_w, sb_layout_h, dw, dh, INS_T, INS_B);
+  video_set_surface(surf, dh); extern void player_layout_changed(void); player_layout_changed(); /* the picture placed for the new shape (the plane reads it in the new pixels) */
+  fprintf(stderr, "[phone] layout %.0fx%.0f for %dx%d, bars %.0f / %.0f, sides %d / %d px\n", sb_layout_w, sb_layout_h, surf, dh, INS_T, INS_B, sideL, sideR);
 }
 
 /* ---- the finger ---- */
@@ -168,7 +181,7 @@ static Screen sheetHost; /* (below) */
 static struct { int on, btn, rcUp; float x, y, nx, ny; double at; } PT; /* btn: its button holds the page's finger (1 left, 3 right) */
 static int kbRing; /* the keyboard's focus ring shows (a key moved it; a touch or the pointer moving puts it away) */
 static void finger_in(const SDL_Event *e);
-void phone_finger(const SDL_Event *e, int w, int h) { (void)w; (void)h; PT.on = 0; kbRing = 0; finger_in(e); }
+void phone_finger(const SDL_Event *e, int w, int h) { (void)w; (void)h; PT.on = 0; kbRing = 0; SDL_Event f = *e; f.tfinger.x = page_nx(f.tfinger.x); finger_in(&f); }
 static void finger_in(const SDL_Event *e) { { extern void app_touch(void); app_touch(); } /* (a finger is activity: what waits for a still screen waits for it too) */
   float x = e->tfinger.x * SB_W, y = e->tfinger.y * SB_H; double now = e->tfinger.timestamp / 1000.0; /* the event's own time (the frame's clock is the same for every event in it) */
   if (ph_rtl_mirror()) x = SB_W - x; /* (right to left: the pages are drawn mirrored, the finger is read the same way) */
@@ -443,11 +456,11 @@ static void glass_band_(float top, float bottom) {
   GLuint srcTex = 0; float su0 = 0, sv0 = 1, su1 = 1, sv1 = 0; /* (what the blurs read: the copy below, or on iOS the frame itself) */
 #ifdef SB_IOS
   { extern unsigned ios_scene_tex(int *w, int *h); int SW = 0, SH = 0; GLuint st = ios_scene_tex(&SW, &SH); /* the frame is drawn offscreen there: its band read directly, no copy (src/phone/ios/scene_ios.c) */
-    if (st && SW > 0 && SH > 0) { srcTex = st; su1 = (float)W / SW; sv0 = (float)(Y + H) / SH; sv1 = (float)Y / SH; } }
+    if (st && SW > 0 && SH > 0) { srcTex = st; su0 = (float)sideL / SW; su1 = (float)(sideL + W) / SW; sv0 = (float)(Y + H) / SH; sv1 = (float)Y / SH; } }
   if (!srcTex) {
 #endif
   if (!grabTex || grabW != W || grabH != H) { if (grabTex) gfx_tex_free(grabTex); unsigned char *z = calloc((size_t)W * H, 4); grabTex = gfx_tex_create(z, W, H, 4, 1); free(z); grabW = W; grabH = H; }
-  glBindTexture(GL_TEXTURE_2D, grabTex); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, Y, W, H); gfx_invalidate_state(); srcTex = grabTex;
+  glBindTexture(GL_TEXTURE_2D, grabTex); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sideL, Y, W, H); gfx_invalidate_state(); srcTex = grabTex;
 #ifdef SB_IOS
   }
 #endif
@@ -855,7 +868,7 @@ void phone_tick(float dt) { phDt = dt; frameNo++; ph_native_field_frame(); ph_is
   if (F.down && !F.drag && !F.pressed && !F.caught && app_now() - F.t0 >= HOLD_AFTER) { F.pressed = 1; if (sheet || app_overlay || (!in_bar(F.y0) && !sideShown)) app_pointer_button(1, F.x, F.y); }
   if (F.down && F.rc && F.pressed && !F.rcSkip) { extern void app_hold_skip(void); F.rcSkip = 1; F.rcFrame = (unsigned)frameNo; app_hold_skip(); } /* a right-click: the card's menu at once */
   if (PT.rcUp && (!F.down || F.drag || F.caught || (F.rcSkip && (ph_sheet_on() || (unsigned)frameNo - F.rcFrame >= 6)))) { PT.rcUp = 0; PT.btn = 0; if (F.down) { extern void app_pointer_cancel_act(void); app_pointer_cancel_act(); F.moved = 99; ptr_finger(SDL_FINGERUP, PT.nx, PT.ny, SDL_GetTicks()); } } /* (let go at once: once its menu is up; on a button, nothing) */ /* (on the bar, its row of choices or the mini player: the page under them never held) */ /* a finger that rests: OK held */
-  if (app_now() - insAt < 1.5 || !(frameNo % 30)) { static int n; if (!(n++ % 6) || app_now() - insAt >= 1.5) { float t, b; pplat_insets(&t, &b); insT0 = t / pxPerUnit; INS_B = b / pxPerUnit; } } INS_T = insT0 + top_room(); /* after a turn the system bars come back a moment later */ /* (a tablet: its top bar's room under them, every frame: it follows the size, the page, the mini player) */
+  if (app_now() - insAt < 1.5 || !(frameNo % 30)) { static int n; if (!(n++ % 6) || app_now() - insAt >= 1.5) { float t, b; pplat_insets(&t, &b); insT0 = t / pxPerUnit; INS_B = b / pxPerUnit; int l, r; sides_ask(lastDw, &l, &r); if (l != sideL || r != sideR) { phone_layout(lastDw, lastDh); gfx_resize(lastDw, lastDh); } } } INS_T = insT0 + top_room(); /* after a turn the system bars come back a moment later */ /* (a tablet: its top bar's room under them, every frame: it follows the size, the page, the mini player) */
   keyboard_tick(); cast_pump();
 }
 
@@ -916,7 +929,7 @@ void phone_top_glass(float h, float k) {
    The TV's Magic Remote is another path (core/app.c); none of this is in a TV build ---- */
 static void ptr_finger(int type, float nx, float ny, unsigned ts) { SDL_Event f; memset(&f, 0, sizeof f); f.type = type; f.tfinger.fingerId = 1; f.tfinger.x = nx; f.tfinger.y = ny; f.tfinger.timestamp = ts; finger_in(&f); }
 int ph_pointer(float *x, float *y) { *x = PT.x; *y = PT.y; return PT.on; }
-void phone_mouse(int type, int button, float nx, float ny, unsigned ts, int ctrl) {
+void phone_mouse(int type, int button, float nx, float ny, unsigned ts, int ctrl) { nx = page_nx(nx);
   float x = (ph_rtl_mirror() ? 1 - nx : nx) * SB_W, y = ny * SB_H; double now = app_now(); int film = player_shown() && app_overlay != &sheetHost;
   if (type == 3) { if (!PT.btn) PT.on = 0; return; } /* (out of the window: nothing lit) */
   if (type == 0) { float d = hypotf(x - PT.x, y - PT.y); PT.x = x; PT.y = y; PT.nx = nx; PT.ny = ny;
@@ -961,7 +974,7 @@ __attribute__((weak)) void pplat_pointer_hide(int hide) { (void)hide; }
 #else
 #define WHEEL_PT 10.0f /* (the Mac's: a tenth of a point's scroll) */
 #endif
-void phone_wheel(float nx, float ny, float dx, float dy, int shift) {
+void phone_wheel(float nx, float ny, float dx, float dy, int shift) { nx = page_nx(nx);
   float x = (ph_rtl_mirror() ? 1 - nx : nx) * SB_W, y = ny * SB_H; double now = app_now(); PT.x = x; PT.y = y; PT.nx = nx; PT.ny = ny; PT.on = 1; PT.at = now; kbRing = 0;
   if (player_shown() && app_overlay != &sheetHost) return; if (F.down) return; /* (a finger or a drag has the page) */
   if (shift && dx == 0) { dx = -dy; dy = 0; } /* shift + the wheel: sideways (a row) */
