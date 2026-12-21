@@ -28,9 +28,12 @@ static float top_room(void);
 static int lastDw, lastDh; int phPlayerLayout; /* the player is up: its own sideways rows */
 static int tabRaw; /* the size makes it a tablet (decided in phone_layout, before its units grow upright) */
 /* An iPhone Duo (or another foldable) keeps its status bar or its camera on one edge of the screen, not at the top: the
-   page is laid out in what is left, the strip in the page's colour. Only when the two sides differ: a phone sideways
+   page is laid out in what is left, and its picture, its colours and its rows go on under it to the screen's edge, as
+   iOS's own apps do; the app's bar stands there too, upright (rail_draw). The player has the whole screen. Only when the two sides differ: a phone sideways
    has the same on both, and stays as it was */
 __attribute__((weak)) void pplat_insets_lr(float *left, float *right) { *left = 0; *right = 0; }
+__attribute__((weak)) void pplat_fill_scene(void) { }
+__attribute__((weak)) int pplat_rail(float *top, float *bottom) { (void)top; (void)bottom; return 0; }
 __attribute__((weak)) int pplat_unfolded(void) { return 0; } /* (a foldable phone open, the app over the whole inner screen) */
 __attribute__((weak)) int pplat_fold(float *top, float *bottom) { (void)top; (void)bottom; return 0; }
 static float foldT, foldB; static int foldOn; /* half folded: the fold's top and bottom, in pixels */
@@ -38,9 +41,12 @@ int phone_fold(float *top, float *bottom) { if (!foldOn || SB_H <= SB_W) return 
 static void fold_tick(void) { float t = 0, b = 0; int on = pplat_fold(&t, &b); if (on == foldOn && (!on || (fabsf(t - foldT) < 1 && fabsf(b - foldB) < 1))) return;
   if (on != foldOn) fprintf(stderr, "[phone] %s\n", on ? "half folded: the film over the fold, its controls under it" : "flat again"); foldOn = on; foldT = t; foldB = b; extern void player_layout_changed(void); player_layout_changed(); }
 static int sideL, sideR; /* the strips, in pixels */
-static void sides_ask(int dw, int *l, int *r) { float a = 0, b = 0; pplat_insets_lr(&a, &b); if (fabsf(a - b) < 1) a = b = 0; float m = dw / 4.0f; *l = (int)(clampf(a, 0, m) + 0.5f); *r = (int)(clampf(b, 0, m) + 0.5f); }
+static float sideRaw; /* the wider one as iOS gives it, the player's too */
+static void sides_ask(int dw, int *l, int *r) { float a = 0, b = 0; pplat_insets_lr(&a, &b); if (fabsf(a - b) < 1) a = b = 0; sideRaw = fmaxf(a, b); if (phPlayerLayout) a = b = 0; float m = dw / 4.0f; *l = (int)(clampf(a, 0, m) + 0.5f); *r = (int)(clampf(b, 0, m) + 0.5f); }
 void phone_sides(int *left, int *right) { *left = sideL; *right = sideR; }
 static float page_nx(float nx) { int pw = lastDw - sideL - sideR; return pw > 0 && (sideL || sideR) ? (nx * lastDw - sideL) / pw : nx; } /* a touch, 0..1 across the window, as 0..1 across the page */
+int ph_rail(void) { return sideL || sideR; } /* the bar stands at the screen's side */
+float phone_side_units(void) { return pplat_unfolded() ? 0 : sideRaw / pxPerUnit; } /* (the player: the outer camera's column, its buttons clear of it) */
 float phone_win_nx(float nx) { int pw = lastDw - sideL - sideR; return pw > 0 && (sideL || sideR) ? (nx * pw + sideL) / lastDw : nx; } /* (and back: the scripted fingers of development) */
 static int tab_off(void) { static int off = -1; if (off < 0) off = getenv("SB_NOTABLET") != NULL; return off; }
 int ph_tablet(void) { return !tab_off() && !phPlayerLayout && tabRaw; } /* a regular width (an iPad, a tablet, an unfolded phone, upright or sideways; not Split View's halves (a 13" half is 1204 across), Slide Over or a phone sideways; an iPad mini upright, 1302, is one): the tablet's own layout, top tab bar and sidebar. Only the size decides (1250 by 950 units at a phone's 1.75 a dp), so a window resized in Stage Manager follows. An iPhone Duo open is one too, both ways up (phone_layout: tab_size) */
@@ -90,7 +96,7 @@ static DragR drags[2][64]; static int nDrag[2], cur;
 extern int phOut;
 int phGhostGlass; /* a page drawn under another whose own glass was grabbed for it (Settings' list): real glass */
 int phGhost; /* a page drawn as a picture only (under one being swiped away): it moves nothing, takes no finger */
-static void scr_rect(float *x, float *y, float *w, float *h) { float x1 = *x + *w, y1 = *y + *h; gfx_to_screen(x, y); gfx_to_screen(&x1, &y1); *w = x1 - *x; *h = y1 - *y; if (colOn && !colPane && *x <= colX + 1 && *x + *w >= colX + SB_W - 1) { *x = 0; *w = FULLW; } } /* (a page's whole width in a column: the whole screen still scrolls it) */ /* (a box where it lands: a sheet in its column, a page moved) */
+static void scr_rect(float *x, float *y, float *w, float *h) { float x1 = *x + *w, y1 = *y + *h; gfx_to_screen(x, y); gfx_to_screen(&x1, &y1); *w = x1 - *x; *h = y1 - *y; if (colOn && !colPane && *x <= colX + 1 && *x + *w >= colX + SB_W - 1) { *x = 0; *w = FULLW; } if (*x <= 0.5f && *x + *w >= FULLW - 0.5f && ph_rail()) { float bl = gfx_bleed(0); *x -= bl; *w += bl + gfx_bleed(1); } } /* (a page's whole width in a column: the whole screen still scrolls it) */ /* (a box where it lands: a sheet in its column, a page moved) */
 void ph_drag(float x, float y, float w, float h, Scroll *s, int axis) { if (phGhost) return; scr_rect(&x, &y, &w, &h); if (!phOut && nDrag[cur] < 64) drags[cur][nDrag[cur]++] = (DragR){ x, y, w, h, s, axis, 0 }; }
 void ph_drag_pull(float x, float y, float w, float h, Scroll *s) { scr_rect(&x, &y, &w, &h); if (!phOut && nDrag[cur] < 64) drags[cur][nDrag[cur]++] = (DragR){ x, y, w, h, s, 1, 1 }; }
 typedef struct { float x, y, w, h; int n; float cx[8], cw[8]; HitFn set; } ScrubR;
@@ -393,7 +399,7 @@ static void qp_pick(int i, int b) { (void)b; const Profile *p = profiles_at(i); 
 static void lglass_old(float x, float y, float w, float h, float r, uint32_t tint);
 static Scroll qpBlock[2]; static float qpHl = -1, qpHlV, qpPull;
 static void qp_draw(float cx, float cy) { tween_tick(&qpA, phDt); float k = qpA.v; if (k <= 0.005f) { qpHl = -1; qpPull = 0; return; } int n = profiles_count(); if (n < 1) return;
-  int up = ph_tablet(); float rowH = 92, pw = 330, ph = n * rowH + 24, px = fmaxf(12, cx - 46), py = up ? cy + 60 : cy - 60 - ph, e = 1 - powf(1 - k, 3); /* (a tablet: under its button at the top) */
+  int up = ph_tablet(); float rowH = 92, pw = 330, ph = n * rowH + 24, px = ph_rail() ? (cx < 0 ? 12 : SB_W - pw - 12) : fmaxf(12, cx - 46), py = ph_rail() ? clampf(cy - 60, 12, SB_H - ph - 12) : up ? cy + 60 : cy - 60 - ph, e = 1 - powf(1 - k, 3); /* (a tablet: under its button at the top) */
   hit_shield(0, 0, SB_W, SB_H); hit_act(0, 0, SB_W, SB_H, qp_close, 0, 0); for (int a = 0; a < 2; a++) { qpBlock[a].max = 0; qpBlock[a].pos = 0; ph_drag(0, 0, SB_W, SB_H, &qpBlock[a], a); } /* (the page under it: not scrolled, not swiped) */
   static int slideOn, wasDown; int over = -1; float fy = 0; { float fx, x0, y0; int held, down = ph_finger(&fx, &fy, &x0, &y0, &held); int inCard = x0 >= px && x0 <= px + pw && (up ? y0 >= py - 80 && y0 <= py + ph : y0 >= py && y0 <= py + ph + 80);
     { static double outFor; if (down && qpOpen && !qpUsed && !slideOn && !inCard && outFor != ph_last_press()) { outFor = ph_last_press(); qp_close(0, 0); ph_press_cancel(); } } /* (a finger down anywhere outside it: it goes at once, as iOS's own menus) */
@@ -432,9 +438,9 @@ static float cx_avail(void) { return SB_W / 2 - bar_w() / 2 - PAD - 24; }
 static int cx_beside(const CxRow *C) { return ph_tabw() && !ph_tablet() && C->n && cx_avail() >= 320; } /* a tablet sideways: the choices on the bar's own line, left of it, never over the page (more than fit: they scroll there) */
 float ctx_room(void) { return CX.n && !cx_beside(&CX) && !ph_tablet() ? 92 : 0; } /* (a tablet: the row is under its top bar, its room in INS_T) */
 /* the bar's middle line: at the bottom, 18 above the gesture bar; a tablet: at the top, 16 under the status bar */
-static float bar_cy(void) { return ph_tablet() ? insT0 + 16 + 44 : SB_H - INS_B - 18 - 44; }
+static float bar_cy(void) { if (ph_rail()) return ph_tablet() ? insT0 + 2 - 44 : SB_H - INS_B - 18 + 24 + 44; /* (the bar at the side: the choices alone are left here, at the top or the foot) */ return ph_tablet() ? insT0 + 16 + 44 : SB_H - INS_B - 18 - 44; }
 #define TB_ROOM (16 + 88 + 14.0f) /* a tablet: the top bar's room under the status bar */
-static float top_room(void) { if (!ph_tablet() || SCR == SCR_LOGIN || !app_splash_done || player_shown()) return 0; return TB_ROOM + phMiniH + (SCR == SCR_LIB ? 72 + 14 : 0); } /* (and the mini player under it; the Library: its choices, always there, under them) */
+static float top_room(void) { if (ph_rail()) return ph_tablet() && SCR == SCR_LIB && app_splash_done && !player_shown() ? 72 + 30 + phMiniH : 0; if (!ph_tablet() || SCR == SCR_LOGIN || !app_splash_done || player_shown()) return 0; return TB_ROOM + phMiniH + (SCR == SCR_LIB ? 72 + 14 : 0); } /* (and the mini player under it; the Library: its choices, always there, under them) */
 /* Liquid glass: the strip of the page under the bar is copied each frame, taken down to an eighth and blurred
    (two small targets, six passes: well under a millisecond), then shown inside each control's shape with a light
    tint, a bright rim, light from the top and a soft shadow, so what scrolls under the bar shows through it. */
@@ -454,7 +460,7 @@ static void glass_band(float top, float bottom) { Uint64 tq = SDL_GetPerformance
 static int lvl_fit(GfxTarget *t, int w, int h) { if (t->fbo && (t->w != w || t->h != h)) gfx_target_free(t); return t->fbo || gfx_target_create(t, w, h); }
 static void lvl_blit(GfxTarget *d, GLuint tex, float u0, float v0, float u1, float v1) { gfx_target_begin(d, 0xff000000u); gfx_image(tex, 0, 0, SB_W, d->h * SB_W / (float)d->w, 0, WHITE_A(255), u0, v0, u1, v1); gfx_target_end(); }
 static void glass_band_(float top, float bottom) {
-  extern int gfx_in_target(void); if (phGhost || gfx_in_target()) return; glassOk = 0; /* (a page drawn under a swipe, or into a picture: no grab in the middle of it; what was grabbed for it stays) */ /* (a page drawn under a swipe, or into a picture: no grab in the middle of it, its glass plain) */ float sc = gfx_scale(); int W = (int)(SB_W * sc + 0.5f), H = (int)((bottom - top) * sc + 0.5f), Y = (int)((SB_H - bottom) * sc + 0.5f); if (W < 8 || H < 8) return;
+  extern int gfx_in_target(void); if (phGhost || gfx_in_target()) return; glassOk = 0; /* (a page drawn under a swipe, or into a picture: no grab in the middle of it; what was grabbed for it stays) */ /* (a page drawn under a swipe, or into a picture: no grab in the middle of it, its glass plain) */ float sc = gfx_scale(); int W = (int)(SB_W * sc + 0.5f) + sideL + sideR, H = (int)((bottom - top) * sc + 0.5f), Y = (int)((SB_H - bottom) * sc + 0.5f); if (W < 8 || H < 8) return;
   gfx_flush();
 #ifdef SB_IOS
   Uint64 tqA = SDL_GetPerformanceCounter();
@@ -462,11 +468,11 @@ static void glass_band_(float top, float bottom) {
   GLuint srcTex = 0; float su0 = 0, sv0 = 1, su1 = 1, sv1 = 0; /* (what the blurs read: the copy below, or on iOS the frame itself) */
 #ifdef SB_IOS
   { extern unsigned ios_scene_tex(int *w, int *h); int SW = 0, SH = 0; GLuint st = ios_scene_tex(&SW, &SH); /* the frame is drawn offscreen there: its band read directly, no copy (src/phone/ios/scene_ios.c) */
-    if (st && SW > 0 && SH > 0) { srcTex = st; su0 = (float)sideL / SW; su1 = (float)(sideL + W) / SW; sv0 = (float)(Y + H) / SH; sv1 = (float)Y / SH; } }
+    if (st && SW > 0 && SH > 0) { srcTex = st; su1 = (float)W / SW; sv0 = (float)(Y + H) / SH; sv1 = (float)Y / SH; } }
   if (!srcTex) {
 #endif
   if (!grabTex || grabW != W || grabH != H) { if (grabTex) gfx_tex_free(grabTex); unsigned char *z = calloc((size_t)W * H, 4); grabTex = gfx_tex_create(z, W, H, 4, 1); free(z); grabW = W; grabH = H; }
-  glBindTexture(GL_TEXTURE_2D, grabTex); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, sideL, Y, W, H); gfx_invalidate_state(); srcTex = grabTex;
+  glBindTexture(GL_TEXTURE_2D, grabTex); glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, Y, W, H); gfx_invalidate_state(); srcTex = grabTex;
 #ifdef SB_IOS
   }
 #endif
@@ -520,7 +526,7 @@ static void el_pop(void) { gfx_scale_pop(); gfx_offset_pop(); }
 /* the words and signs on it: the library's text shadow (0 2 12, 40 % black) */
 static void soft_shadow(float x, float y, float w, float h) { gfx_shadow(x, y + 3.5f, w, h, h / 2, 21, BLACK_A(102)); }
 static void glass_uv(float x, float y, float w, float h, float *u0, float *v0, float *u1, float *v1) { float ax = x, ay = y, bx = x + w, by = y + h; gfx_to_screen(&ax, &ay); gfx_to_screen(&bx, &by); gfx_mirror_span(&ax, &bx); /* where it really is (a page sliding, a pill leaning): the page under it there */
-  *u0 = ax / FULLW; *u1 = bx / FULLW; *v0 = 1 - (ay - glassTop) / glassH; *v1 = 1 - (by - glassTop) / glassH; }
+  { float bl = gfx_mirrored() ? gfx_bleed(1) : gfx_bleed(0), br = gfx_mirrored() ? gfx_bleed(0) : gfx_bleed(1), F = FULLW + bl + br; *u0 = (ax + bl) / F; *u1 = (bx + bl) / F; } *v0 = 1 - (ay - glassTop) / glassH; *v1 = 1 - (by - glassTop) / glassH; }
 static void lglass_old(float x, float y, float w, float h, float r, uint32_t tint) {
   if (phGhost && !phGhostGlass) { gfx_rrect(x, y, w, h, r, WHITE_A(10)); gfx_rrect(x, y, w, h, r, tint); gfx_rrect_v(x, y, w, h, r, WHITE_A(28), WHITE_A(4)); gfx_ring(x, y, w, h, r, 1.5f, WHITE_A(46)); return; } /* a page drawn under one being swiped: its glass would read a copy of another page (light blocks); plain, the same look */
   if (glassOk) { float u0, v0, u1, v1; glass_uv(x, y, w, h, &u0, &v0, &u1, &v1);
@@ -748,6 +754,41 @@ void ph_bar_trail(const char *icon, HitFn act, float k) { if (phGhost) return; T
 static int barLate; /* a tablet searching: the bar drawn over the search layer, by it (it stays the way to the other places) */
 void phone_bar_draw_late(void) { barLate = 1; phone_bar_draw(); barLate = 0; }
 void phone_bar_draw(void) { extern int ph_search_shown(void); if (ph_tablet() && !barLate && ph_search_shown()) return; extern float ph_live_full(void); float lf = SCR == SCR_LIVE ? ph_live_full() : 0; if (lf > 0.98f) return; if (lf > 0.002f) gfx_opacity_push(1 - lf); barDrawing = 1; bar_draw_in(); barDrawing = 0; if (lf > 0.002f) gfx_opacity_pop(); } /* (All channels' preview filling the screen: the bar fades with the page) */
+/* ---- the bar at the screen's side: an iPhone Duo closed, or open and held sideways, where iOS stands its own bars on
+   their end under the clock and the camera (Apple's guidelines: the way back first, then the page's actions, the places
+   at the foot). The same buttons, signs and glass as the bar's, in a column ---- */
+static float rail_w(void) { return (float)(sideR > sideL ? sideR : sideL) / pxPerUnit; }
+static float rail_x(void) { int right = sideR >= sideL; if (ph_rtl_mirror()) right = !right; return right ? SB_W + rail_w() / 2 : -rail_w() / 2; } /* its middle line (it stays at its side in Arabic too: a mirrored page puts it back) */
+static void rail_shade(void) { float w = rail_w(), x = rail_x(); int right = x > 0; uint32_t c0 = col_alpha(PAGE | 0xff000000u, 0), c1 = col_alpha(PAGE | 0xff000000u, 0.42f); /* a soft shade under it: the clock and the signs read over any picture */
+  if (right) { gfx_rrect_h(SB_W - 50, 0, 50 + w * 0.4f, SB_H, 0, c0, c1); gfx_rect(SB_W + w * 0.4f, 0, w * 0.6f, SB_H, c1); } else { gfx_rrect_h(-w * 0.4f, 0, 50 + w * 0.4f, SB_H, 0, c1, c0); gfx_rect(-w, 0, w * 0.6f, SB_H, c1); } }
+static void rail_draw(void) {
+  float t = 0, b = 0; if (!pplat_rail(&t, &b)) { t = (ph_tablet() ? 104 : 160) * pplat_density(); b = 24 * pplat_density(); }
+  float top = t / pxPerUnit + 14, bot = SB_H - b / pxPerUnit - 14, cx = rail_x(), gap = 16; int trail = TR.seen && TR.k > 0.5f && !barLate;
+  float r = 44, step = 84, side = ph_tablet(), need = (side ? 3 : 2) * (2 * r + gap) + 12 + 4 * step + 12, k = clampf((bot - top) / need, 0.6f, 1); r *= k; step *= k; gap *= k; float mw = rail_w() / 2 - 6; if (r > mw) r = mw; /* (a short screen: all of it a little smaller) */
+  /* the way back, or the one watching */
+  { extern int app_back_target(void); float u; static Tween rootT; static int seen; float want = is_root() ? 1 : 0; if (!seen) { seen = 1; tween_set(&rootT, want); } tween_to(&rootT, want, 0.3f, EASE_LINEAR); tween_tick(&rootT, phDt); u = rootT.v;
+    float cy = top + r, is = 52 * k; circle_btn(cx, cy, r, "", WHITE_A(240), 0, left_act); qpDrawAt[0] = cx; qpDrawAt[1] = cy; float ba = 1 - clampf(u / 0.5f, 0, 1); if (ba > 0.01f) icon_draw_rot("ph_back", cx - is / 2, cy - is / 2, is, WHITE_A((int)(240 * ba)), -90 * u);
+    if (u > 0.01f) { const Profile *pp = profiles_on() ? profiles_get(profiles_active()) : NULL; if (pp) face_draw(pp->seed, pp->pal, cx, cy, (2 * r - 22) * clampf((u - 0.2f) / 0.8f, 0.01f, 1), NULL, 1); else icon_draw_rot("ph_sliders", cx - is / 2, cy - is / 2, is, WHITE_A((int)(240 * u)), 90 * (1 - u)); }
+    { float fx, fy, x0, y0; int held; if (is_root() && profiles_on() && !qpOpen && ph_finger(&fx, &fy, &x0, &y0, &held) && hypotf(x0 - cx, y0 - cy) < r && hypotf(fx - x0, fy - y0) < 24) { if (!qpAt) qpAt = app_now(); else if (app_now() - qpAt > 0.45) { qpAt = 0; qpOpen = 1; qpUsed = 1; tween_to(&qpA, 1, 0.3f, EASE_OUT); pplat_haptic_k(HK_POP, 0.8f); ph_press_cancel(); } } else qpAt = 0; }
+    { extern const char *update_avail(void); if (update_avail() && is_root()) gfx_circle(cx + 30 * k, cy - 30 * k, 9, RGB(0x34, 0xc7, 0x59)); } }
+  /* the TV */
+  { int cs = cast_icon_state(), on = cs == 3; float cy = top + 3 * r + gap; if (cs == 0) gfx_opacity_push(0.5f); circle_btn(cx, cy, r, on ? "ph_cast_on" : "ph_cast", WHITE_A(240), 0, tv_act); if (cs == 0) gfx_opacity_pop(); tvBtn[0] = cx > 0 ? SB_W - PAD - r : PAD + r; tvBtn[1] = cy; tvBtn[2] = r; /* (its list opens beside it, on the page) */
+    if (cs == 2) { float ph = fmodf((float)app_now(), 1.2f) / 1.2f, rr = r + 4 + 14 * ph; gfx_ring(cx - rr, cy - rr, 2 * rr, 2 * rr, rr, 2.5f, col_alpha(ACC2 | 0xff000000u, 0.7f * (1 - ph))); } }
+  if (side) circle_btn(cx, top + 5 * r + 2 * gap, r, "ph_sidebar", WHITE_A(240), 0, side_act); /* (a tablet's layout: its sidebar) */
+  /* a page's own button (the Library's order): at the page's top corner beside the column */
+  if (trail) circle_btn(cx > 0 ? SB_W - PAD - 44 : PAD + 44, insT0 + 16 + 44, 44, TR.icon, WHITE_A(240), 0, TR.act); TR.seen = 0;
+  /* the four places, at the foot */
+  float w = 2 * r, h = 4 * step + 12 * k, y = bot - h, x = cx - r; int tab = pill_at(); static Elx TE; float tpk = press_k(x, y, w, h); elastic(&TE, x, y, w, h, tpk > 0.5f); el_push(&TE, cx, y + h / 2);
+  lglass_p(x, y, w, h, r, RGBA(16, 14, 22, 92), 0.5f * tpk);
+  static float ly = -1, lv; if (tab >= 0) { if (ly < 0) { ly = (float)tab; lv = 0; } float dt = phDt > 0.05f ? 0.05f : phDt; const float ks = 300, c = 2 * sqrtf(300) * 0.8f; for (int q = 0; q < 4; q++) { float h2 = dt / 4, acc = -ks * (ly - tab) - c * lv; lv += acc * h2; ly += lv * h2; } /* the drop of glass on the one you are in, on the bar's own spring */
+    float st = tanhf(fabsf(lv) * 0.9f), hw = (w - 12 * k) * (1 - 0.14f * st), hh = (step - 4 * k) * (1 + 0.4f * st), hx = cx - hw / 2, hy = y + 6 * k + step * (ly + 0.5f) - hh / 2, hr = fminf(hw, hh) / 2;
+    if (glassOk == 1 && gmOk) { float u0, v0, u1, v1; glass_uv(hx, hy, hw, hh, &u0, &v0, &u1, &v1); gfx_liquid_lens(gm[0].tex, gb[0].tex, hx, hy, hw, hh, hr, 40 * 1.75f, 0.3f * tpk, u0, v0, u1, v1); gfx_rrect(hx, hy, hw, hh, hr, col_alpha(ACC, 0.16f)); } else { gfx_rrect(hx, hy, hw, hh, hr, WHITE_A(34)); gfx_ring(hx, hy, hw, hh, hr, 1.5f, WHITE_A(60)); } } else ly = -1;
+  static const char *IC[4] = { "ph_home", "ph_lib", "ph_down", "ph_search" };
+  for (int i = 0; i < 4; i++) { float yy = y + 6 * k + step * i, cy = yy + step / 2, is = 52 * k, s = 1 - 0.12f * press_k(x, yy, w, step), hv = ph_hover(x, yy, w, step); uint32_t c = i == tab ? WHITE_A(255) : col_mix(WHITE_A(175), WHITE_A(255), hv); SL[1 + i] = cx;
+    gfx_scale_push(s, s, cx, cy); soft_shadow(cx - is / 2, cy - is / 2, is, is); icon_draw(IC[i], cx - is / 2, cy - is / 2, is, c); gfx_scale_pop(); hit_act(x, yy, w, step, tab_act, i, 0);
+    if (i == 2 && ph_dl_active()) gfx_circle(cx + 22 * k, cy - 22 * k, 9, ACC2 | 0xff000000u); }
+  el_pop(); SL[0] = cx; fly_wait(); if (flyT.on) { flyT.on = 0; pplat_haptic_k(HK_CLICK, 0.8f); } /* (a card sent to a place: its flight is the bar's) */
+}
 static void bar_draw_in(void) {
   extern int ph_search_on(void); if (SCR == SCR_LOGIN || !app_splash_done || player_shown()) { CX.seen = 0; side_reset(); return; }
   int tb = ph_tablet(); if (!tb) side_reset(); /* (a phone, or a window made narrow: no sidebar, never left out) */
@@ -757,10 +798,11 @@ static void bar_draw_in(void) {
 #define SLOT(i) SL[i] /* six places: profile, the four in the pill (Home, Library, Downloads, Search), the TV */
   { int mw = cast_mini_want() && SCR != SCR_SET && !ph_search_on(); /* (not in Settings, not while searching: the bar is the search field then) */ tween_to(&miniT, mw, 0.32f, EASE_WEB); tween_tick(&miniT, phDt); phMiniH = 118 * miniT.v; }
   float rowR = CX.seen && CX.n && CX.show.to > 0.5f && !cx_beside(&CX) ? 24 + 72 : 0, miniY = tb ? cy + r + 12 : cy - r - 12 - 106; /* (the mini player: right over the bar; the page's row of choices over it; a tablet: under them) */
-  if (tb) { barTop = 0; barBot = cy + r + rowR + phMiniH + 8; } else { barTop = cy - r - rowR - phMiniH - 8; barBot = 1e9f; } /* the bar, its row of choices and the mini player: what is under them is never pressed */
-  needGm = 1; if (tb) glass_band(0, flyT.on ? SB_H : cy + r + 14 + 72 + phMiniH + 24); else glass_grab(flyT.on ? 0 : cy - r - 24 - 72 - phMiniH - 24); /* the page under the bar and its row of choices, before anything is drawn over it (a bubble flying: the whole page, for its glass all the way) */
+  if (ph_rail()) { miniY = tb ? insT0 + 16 : SB_H - INS_B - 18 - 106; if (tb) { barTop = 0; barBot = insT0 + 16 + (rowR > 0 ? 72 : 0) + phMiniH; } else { barTop = SB_H - INS_B - 18 - (rowR > 0 ? 72 : 0) - phMiniH; barBot = 1e9f; } if (!phMiniH && rowR <= 0) { barTop = 1e9f; barBot = tb ? 0 : 1e9f; } }
+  else if (tb) { barTop = 0; barBot = cy + r + rowR + phMiniH + 8; } else { barTop = cy - r - rowR - phMiniH - 8; barBot = 1e9f; } /* the bar, its row of choices and the mini player: what is under them is never pressed */
+  needGm = 1; if (ph_rail()) glass_grab(0); else if (tb) glass_band(0, flyT.on ? SB_H : cy + r + 14 + 72 + phMiniH + 24); else glass_grab(flyT.on ? 0 : cy - r - 24 - 72 - phMiniH - 24); /* the page under the bar and its row of choices, before anything is drawn over it (a bubble flying: the whole page, for its glass all the way) */
   { void pplat_tilt(float *x, float *y); float tx, ty; pplat_tilt(&tx, &ty); static float lx, ly; float wx = tx * 35, wy = ty * 35; lx += (wx - lx) * clampf(phDt * 6, 0, 1); ly += (wy - ly) * clampf(phDt * 6, 0, 1); gfx_liquid_light(lx, ly); } /* the light moves as the phone tilts */
-  if (tb) { float hb = fmaxf(cy + r + rowR + phMiniH, INS_T - 10); gfx_rrect_v(0, 0, SB_W, hb, 0, col_alpha(PAGE | 0xff000000u, 0.6f), col_alpha(PAGE | 0xff000000u, 0.38f)); gfx_rrect_v(0, hb, SB_W, 64, 0, col_alpha(PAGE | 0xff000000u, 0.38f), col_alpha(PAGE | 0xff000000u, 0)); } /* (a tablet: the shade reaches under its row of choices and the mini player too, as iPadOS's scroll edge: posters and words no longer show sharp between the pills) */ else gfx_rrect_v(0, cy - 40, SB_W, SB_H - cy + 40, 0, col_alpha(PAGE | 0xff000000u, 0), col_alpha(PAGE | 0xff000000u, 0.5f)); /* a little shade under the bar (over it at the top) */
+  if (ph_rail()) rail_shade(); else if (tb) { float hb = fmaxf(cy + r + rowR + phMiniH, INS_T - 10); gfx_rrect_v(0, 0, SB_W, hb, 0, col_alpha(PAGE | 0xff000000u, 0.6f), col_alpha(PAGE | 0xff000000u, 0.38f)); gfx_rrect_v(0, hb, SB_W, 64, 0, col_alpha(PAGE | 0xff000000u, 0.38f), col_alpha(PAGE | 0xff000000u, 0)); } /* (a tablet: the shade reaches under its row of choices and the mini player too, as iPadOS's scroll edge: posters and words no longer show sharp between the pills) */ else gfx_rrect_v(0, cy - 40, SB_W, SB_H - cy + 40, 0, col_alpha(PAGE | 0xff000000u, 0), col_alpha(PAGE | 0xff000000u, 0.5f)); /* a little shade under the bar (over it at the top) */
   /* the row of choices */
   /* the row belongs to its page: swiped across, it goes with it and the next page's comes in from the other side (as
      their pages do); landing, the one there stays; a page entered otherwise brings its row up; a page with none lets
@@ -780,6 +822,7 @@ static void bar_draw_in(void) {
   cast_mini_place(mX, miniY, mW, 106); float fk = cast_mini_fly_k(); if (fk >= 0) cast_mini_fly(0, 0, 0); /* (the remote shrinking into it: drawn where it lands) */
   if (miniT.v > 0.01f) { float k = fk >= 0 ? clampf((fk - 0.7f) / 0.3f, 0, 1) : miniT.v, h = 106, my = fk >= 0 ? miniY : miniY + (1 - k) * (tb ? -60 : 60), pk = press_k(mX, my, mW - 170, h), s = 1 - 0.03f * pk; /* (pressed on its picture or name: it gives a little; on a button: only the button) */ /* the cast mini player: comes up over the bar, a tap opens the remote */
     gfx_opacity_push(k); gfx_scale_push(s, s, barX + barW / 2, my + h / 2); lglass_p(barX, my, barW, h, 34, RGBA(16, 14, 22, 92), pk); cast_mini_content(barX, my, barW, h); gfx_ring(barX, my, barW, h, 34, 1, WHITE_A(44)); gfx_scale_pop(); gfx_opacity_pop(); } /* (its outline over its picture too) */
+  if (ph_rail()) { rail_draw(); if (qpOpen || qpA.v > 0.005f) qp_draw(qpDrawAt[0], qpDrawAt[1]); if (tb) side_draw(insT0 + 12 + 14 + 44, 44); return; }
   if (ph_dl_active()) { float dx = SLOT(3) + 22, dy = cy - 26; if (tb && tabLbl) { float lw = text_width(T("Downloads"), TAB_F, 700, 0); dx = tabLbl == 2 ? SLOT(3) - (50 + lw) / 2 + 36 : SLOT(3) + lw / 2 + 12; dy = cy - 18; } gfx_circle(dx, dy, 9, ACC2 | 0xff000000u); } /* downloading: a dot on its place (a tablet: on its sign, or after its name) */
   /* left: the profile, or Back on an inner page */
   { /* the left button: Profile on the tabs, Back inside; swiping back to a tab, one turns into the other under the finger */
@@ -874,7 +917,7 @@ void phone_tick(float dt) { phDt = dt; frameNo++; ph_native_field_frame(); ph_is
   if (F.down && !F.drag && !F.pressed && !F.caught && app_now() - F.t0 >= HOLD_AFTER) { F.pressed = 1; if (sheet || app_overlay || (!in_bar(F.y0) && !sideShown)) app_pointer_button(1, F.x, F.y); }
   if (F.down && F.rc && F.pressed && !F.rcSkip) { extern void app_hold_skip(void); F.rcSkip = 1; F.rcFrame = (unsigned)frameNo; app_hold_skip(); } /* a right-click: the card's menu at once */
   if (PT.rcUp && (!F.down || F.drag || F.caught || (F.rcSkip && (ph_sheet_on() || (unsigned)frameNo - F.rcFrame >= 6)))) { PT.rcUp = 0; PT.btn = 0; if (F.down) { extern void app_pointer_cancel_act(void); app_pointer_cancel_act(); F.moved = 99; ptr_finger(SDL_FINGERUP, PT.nx, PT.ny, SDL_GetTicks()); } } /* (let go at once: once its menu is up; on a button, nothing) */ /* (on the bar, its row of choices or the mini player: the page under them never held) */ /* a finger that rests: OK held */
-  if (!(frameNo % 6)) fold_tick();
+  if (!(frameNo % 6)) { pplat_fill_scene(); fold_tick(); }
   if (app_now() - insAt < 1.5 || !(frameNo % 30)) { static int n; if (!(n++ % 6) || app_now() - insAt >= 1.5) { float t, b; pplat_insets(&t, &b); insT0 = t / pxPerUnit; INS_B = b / pxPerUnit; int l, r; sides_ask(lastDw, &l, &r); if (l != sideL || r != sideR) { phone_layout(lastDw, lastDh); gfx_resize(lastDw, lastDh); } } } INS_T = insT0 + top_room(); /* after a turn the system bars come back a moment later */ /* (a tablet: its top bar's room under them, every frame: it follows the size, the page, the mini player) */
   keyboard_tick(); cast_pump();
 }
@@ -1003,9 +1046,9 @@ void phone_wheel(float nx, float ny, float dx, float dy, int shift) { nx = page_
 extern int app_can_back(void);
 static struct { Hit h; int on, pend; SbRect r, g; float ga; double seenAt, pendAt; unsigned selfAt; } KF; /* g: where the ring is drawn (gliding to r) */
 static int kf_ok(const Hit *h) { if (h->shield || (!h->focus && !h->act) || h->act == dim_act || h->act == side_close) return 0; if (h->w < 16 || h->h < 16 || h->w * h->h > SB_W * SB_H * 0.5f) return 0;
-  float cx = h->x + h->w / 2, cy = h->y + h->h / 2; if (cx < 0 || cx > SB_W || cy < 0 || cy > SB_H) return 0;
+  float cx = h->x + h->w / 2, cy = h->y + h->h / 2; if (cx < -gfx_bleed(0) || cx > SB_W + gfx_bleed(1) || cy < 0 || cy > SB_H) return 0;
   const float fx[5] = { 0.5f, 0.2f, 0.8f, 0.2f, 0.8f }, fy[5] = { 0.5f, 0.25f, 0.25f, 0.75f, 0.75f }; /* (seen: the topmost thing at its middle or near a corner) */
-  for (int i = 0; i < 5; i++) { float px = h->x + h->w * fx[i], py = h->y + h->h * fy[i]; if (px < 0 || px >= SB_W || py < 0 || py >= SB_H) continue; if (hit_at(px, py) == h) return 1; } return 0; }
+  for (int i = 0; i < 5; i++) { float px = h->x + h->w * fx[i], py = h->y + h->h * fy[i]; if (px < -gfx_bleed(0) || px >= SB_W + gfx_bleed(1) || py < 0 || py >= SB_H) continue; if (hit_at(px, py) == h) return 1; } return 0; }
 static int kf_list(const Hit **out, int max) { int n = 0; for (int i = 0; i < hit_count() && n < max; i++) { const Hit *h = hit_get(i); if (kf_ok(h)) out[n++] = h; } return n; }
 static int kf_same_place(const Hit *h) { return fabsf(h->x - KF.r.x) < 4 && fabsf(h->y - KF.r.y) < 4 && fabsf(h->w - KF.r.w) < 4 && fabsf(h->h - KF.r.h) < 4; } /* (the same place: a spotlight that moved on to its next title is still the one focused) */
 static int kf_find(const Hit **c, int n) { int best = -1; float bd = 1e9f; if (!KF.on) return -1; for (int i = 0; i < n; i++) if (hit_same(c[i], &KF.h)) { float d = fabsf(c[i]->x - KF.r.x) + fabsf(c[i]->y - KF.r.y); if (d < bd) { bd = d; best = i; } }
@@ -1081,4 +1124,4 @@ int phone_key_event(const SDL_KeyboardEvent *e) {
   if (sy == SDLK_LGUI || sy == SDLK_RGUI || sy == SDLK_LSHIFT || sy == SDLK_RSHIFT || sy == SDLK_LALT || sy == SDLK_RALT || sy == SDLK_LCTRL || sy == SDLK_RCTRL || sy == SDLK_AC_BACK || sy == SDLK_BACKSPACE) return 0;
   int r = key_down(sy, (m & KMOD_GUI) != 0, (m & KMOD_SHIFT) != 0, (m & (KMOD_ALT | KMOD_CTRL)) != 0, e->repeat); if (r) ate[sc] = 1; return r; }
 /* where the bar's profile face sits (Who's watching flies the one chosen there) */
-void ph_bar_face(float *x, float *y, float *d) { int tb = ph_tablet(); float r = 44, barW = bar_w(); tab_place(tb, SB_W / 2 - barW / 2, barW, r); *x = SL[0]; *y = bar_cy(); *d = 2 * r - 22; }
+void ph_bar_face(float *x, float *y, float *d) { int tb = ph_tablet(); float r = 44, barW = bar_w(); tab_place(tb, SB_W / 2 - barW / 2, barW, r); *x = SL[0]; *y = bar_cy(); if (ph_rail()) { *x = qpDrawAt[0]; *y = qpDrawAt[1]; } *d = 2 * r - 22; }

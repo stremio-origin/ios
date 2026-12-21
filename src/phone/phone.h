@@ -222,6 +222,12 @@ void  pplat_insets_lr(float *left, float *right); /* each side on its own, in pi
 int   pplat_unfolded(void);        /* a foldable phone open, the app over the whole inner screen (an iPhone Duo): the tablet's layout both ways up */
 int   pplat_fold(float *top, float *bottom); /* that phone half folded, the fold across the screen: where it is, in pixels; 0: flat, closed, or the fold from top to bottom */
 int   phone_fold(float *top, float *bottom); /* the same in layout units, read a few times a second */
+int   pplat_rail(float *top, float *bottom); /* the column iOS leaves for an app's upright bar: its room taken at the top (the camera, the clock) and at the foot, in pixels; 0: not told */
+void  pplat_fill_scene(void);     /* the window and its view as big as the system's room for the app (a foldable opened, closed, turned) */
+int   ph_rail(void);               /* the app's bar stands at the screen's side (an iPhone Duo closed, or open and sideways) */
+float phone_side_units(void);
+#define SB_XR (SB_W + gfx_bleed(1)) /* where a row of cards ends: the screen's edge, under the upright bar */
+#define SB_XL (-gfx_bleed(0))
 void  phone_sides(int *left, int *right); /* the strips the page keeps out of now, in pixels (phone_layout) */
 float pplat_keyboard(void);          /* the keyboard's height in pixels (0 = down) */
 extern float KB_H;                   /* the keyboard's height in units: what sits at the bottom rides above it */

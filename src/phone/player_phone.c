@@ -62,14 +62,14 @@ static Tween uiA, lockA, bubA, lvlA, jumpA, panA; static int locked, lvlKind, ju
 /* an iPad (any window): the player is never turned, so it lays out upright too; its panels are a side panel (sideways)
    or a card from the bottom (upright), the subtitles kept on the film (src/phone/phone.c sizes its units) */
 static int pad(void) { return ph_player_pad(); }
-static float PM(void) { return pad() ? 24 : 0; } /* an iPad: a wider margin round the controls (its rounded corners, held further off) */
+static float PM(void) { return pad() ? 24 : SB_W > SB_H ? phone_side_units() : 0; } /* (a foldable's cover sideways: clear of its camera; upright, the camera is above them) */ /* an iPad: a wider margin round the controls (its rounded corners, held further off) */
 float phone_pm(void) { return PM(); } /* (player.c: a channel's card under the top row) */
 int phone_fit_only(void) { return pad() && SB_H > SB_W; } /* an iPad upright: the film always whole (filled or zoomed, a wide film would lose most of its width): no size pill, no pinch; sideways its size comes back */
 /* ---- an iPhone Duo half folded, standing as a small laptop: the film on the upper half, every control on the lower one
    (they cover nothing there, so they stay), a tray opened over them. Nothing across the fold ---- */
 static int table(void) { float t, b; return pad() && phone_fold(&t, &b); }
 float phone_film_h(void) { float t, b; return pad() && phone_fold(&t, &b) ? t : SB_H; } /* the height the film has: the screen's, or down to the fold */
-static float ctl_top(void) { float t, b; return pad() && phone_fold(&t, &b) ? b : 0; } /* where the controls' part of the screen starts */
+static float ctl_top(void) { float t, b; return pad() && phone_fold(&t, &b) ? b : SB_H > SB_W ? phone_side_units() * 0.8f : 0; } /* where the controls' part of the screen starts */
 static float barY(void);
 static float ctl_mid(void) { return table() ? (ctl_top() + 170 + PM() + barY() - 40) / 2 : SB_H / 2 - 20; } /* the play button's height */
 static float film_mid(void) { return phone_film_h() / 2; }

@@ -68,7 +68,7 @@ static float chips_draw(float y) { /* For you fixed at the start; the moods scro
   float w[TMD_N], tot = 0, E = PAD + bw, mx0 = E + 30, my = y + (bigH - ph) / 2; for (int i = 0; i < npch; i++) { w[i] = pch[i] == TMD_FORYOU ? 0 : text_width(taste_moment_name(pch[i]), F_SMALL + 1, 700, 0) + 20 + 26 + 10 + 22; if (w[i] > 0) tot += w[i] + gap; }
   float room = SB_W - mx0; chipS.max = tot - gap + PAD - room; if (chipS.max < 0) chipS.max = 0; scroll_tick(&chipS); ph_drag(rtl ? 0 : E, y, SB_W - E, bigH, &chipS, 0);
   gfx_clip_push(E, y - 8, SB_W - E, bigH + 16); float x = mx0 - chipS.pos;
-  for (int i = 0; i < npch; i++) { if (w[i] <= 0) continue; int md = pch[i], on = md == fyM.chosen; if (x < SB_W && x + w[i] > E) pill(x, my, w[i], ph, md, on, 0, i, E); x += w[i] + gap; }
+  for (int i = 0; i < npch; i++) { if (w[i] <= 0) continue; int md = pch[i], on = md == fyM.chosen; if (x < SB_XR && x + w[i] > E) pill(x, my, w[i], ph, md, on, 0, i, E); x += w[i] + gap; }
   gfx_clip_pop(); (void)rtl; (void)bx;
   pill(PAD, y, bw, bigH, TMD_FORYOU, fon, 1, fi >= 0 ? fi : 0, 0); /* (over them, fixed; a right-to-left page is mirrored whole by the phone's drawing) */
   return bigH; }
@@ -113,10 +113,10 @@ float ph_foryou_row(float y, HitFn focus, int rowIdx, int focusedIdx, int filter
   float st = (float)(app_now() - swapAt);
   if (st < 0.18f && (fyOld.n || oldTile)) { float u = st / 0.18f, e = u * u; /* a pill taken: what was there goes first, as it was laid out (its Rate a few card too), nothing moving under it */
     gfx_opacity_push(1 - e); gfx_offset_push(-28 * e, 0);
-    for (int j = 0; j < fyOld.n + oldTile; j++) { float x = PAD + j * (cw + gap) - oldPos; if (rtl) x = SB_W - x - cw; if (x > SB_W || x + cw < 0) continue;
+    for (int j = 0; j < fyOld.n + oldTile; j++) { float x = PAD + j * (cw + gap) - oldPos; if (rtl) x = SB_W - x - cw; if (x > SB_XR || x + cw < SB_XL) continue;
       if (oldTile && j == 0) { rate_card(x, y, cw, ch); continue; } int i = j - oldTile; card_at(&fyOld.items[i], x, y, cw, ch, 0, 0, lift_key(&fyOld, i), 0); }
     gfx_offset_pop(); gfx_opacity_pop(); return y + ch + 36 - top; }
-  for (int j = 0; j < n + tile; j++) { float x = PAD + j * (cw + gap) - fyS.pos; if (rtl) x = SB_W - x - cw; if (x > SB_W || x + cw < 0) continue;
+  for (int j = 0; j < n + tile; j++) { float x = PAD + j * (cw + gap) - fyS.pos; if (rtl) x = SB_W - x - cw; if (x > SB_XR || x + cw < SB_XL) continue;
     float ein = clampf((st - 0.18f - (float)j * 0.045f) / 0.32f, 0, 1); ein = 1 - (1 - ein) * (1 - ein) * (1 - ein); int fading = st < 2.5f && ein < 0.999f; if (fading) { if (ein <= 0.01f) continue; gfx_opacity_push(ein); gfx_offset_push(40 * (1 - ein), 0); } /* (then the new, one after another from the left, the Rate a few card first) */
     if (tile && j == 0) { rate_card(x, y, cw, ch); if (fading) { gfx_offset_pop(); gfx_opacity_pop(); } continue; } int i = j - tile;
     int pr = ph_pressed(x, y, cw, ch) || (focusedIdx == i && app_hold_progress() > 0);

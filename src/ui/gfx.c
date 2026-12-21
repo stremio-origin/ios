@@ -28,7 +28,7 @@ static int nvtx;
 
 void gfx_state_reset(void);
 enum { P_SHAPE, P_IMAGE, P_ALPHA, P_PLAIN, P_PLAINIMG, P_BLUR, P_GLARE, P_LGLASS, P_LIQUID, P_N }; /* plain: no rounded corners, no soft edge: the cheapest fragment work (full-screen layers); LGLASS the phone's lens glass, LIQUID the TV's */
-typedef struct { GLuint prog; GLint aPos, aUv, aCol, aRect, aPar, uScale, uView, uTex, uTex2, uLight; int set; float cScl, cVw, cVh, cLx, cLy; } Prog; /* set/c*: the values this program last got (sent again only when they change) */
+typedef struct { GLuint prog; GLint aPos, aUv, aCol, aRect, aPar, uScale, uView, uOrg, uTex, uTex2, uLight; int set; float cScl, cVw, cVh, cOrg, cLx, cLy; } Prog; /* set/c*: the values this program last got (sent again only when they change) */
 static Prog progs[P_N];
 static int curProg = -1;
 static float lightX = -0.55f, lightY = -0.85f; /* the glass's light, towards it on the screen */
@@ -37,8 +37,8 @@ static GLuint curTex, curTex2; /* curTex2: the liquid glass's frosted copy (unit
 static int batchOpaque = 1, blendOn = 1;
 static GLuint vbos[3]; static int vboCur; static GLsizeiptr vboOff, vboCap; static double flushMs; static int flushN; /* three streaming buffers in turn: the GPU may still read the last frame's */
 static int surfW, surfH;
-static int sideL, sideR; /* a strip on the surface's left and right that the page keeps out of, in pixels (gfx_sides) */
-static float scl = 1.0f;
+static int sideL, sideR; /* the surface's part left and right of the page, in pixels (gfx_sides): under a foldable's bars. What is as wide as the page (its picture, its colours, its shades, its clips) goes on under them to the edge; what is on the page keeps clear */
+static float scl = 1.0f; static int mirN; static int page_x(void);
 static int drawCalls, quadsDrawn;
 
 /* clip, opacity and transform stacks */
@@ -50,10 +50,10 @@ static float scx[16], scy[16], sox[16], soy[16], scOx[16], scOy[16]; static int 
 
 static const char *VS =
   "attribute vec2 aPos; attribute vec2 aUv; attribute vec4 aCol; attribute vec4 aRect; attribute vec4 aPar;\n"
-  "uniform float uScale; uniform vec2 uView;\n"
+  "uniform float uScale; uniform vec2 uView; uniform float uOrg;\n"
   "varying vec2 vUv; varying vec4 vCol; varying vec4 vRect; varying vec4 vPar; varying vec2 vPos;\n"
   "void main(){ vUv=aUv; vCol=aCol; vRect=aRect; vPar=aPar; vPos=aPos;\n"
-  "  vec2 p = aPos * uScale; gl_Position = vec4(p.x / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0); }\n";
+  "  vec2 p = aPos * uScale; gl_Position = vec4((p.x + uOrg) / uView.x * 2.0 - 1.0, 1.0 - p.y / uView.y * 2.0, 0.0, 1.0); }\n";
 /* signed distance to the rounded rectangle, in layout units; soft = edge width (1 px of AA, or a blur) */
 static const char *FS_COMMON =
   "varying vec2 vUv; varying vec4 vCol; varying vec4 vRect; varying vec4 vPar; varying vec2 vPos;\n"
@@ -171,7 +171,7 @@ static int program(Prog *p, const char *fs) {
   if (!ok) { char log[1024]; glGetProgramInfoLog(p->prog, sizeof log, NULL, log); fprintf(stderr, "[gfx] link: %s\n", log); return 0; }
   p->aPos = glGetAttribLocation(p->prog, "aPos"); p->aUv = glGetAttribLocation(p->prog, "aUv"); p->aCol = glGetAttribLocation(p->prog, "aCol");
   p->aRect = glGetAttribLocation(p->prog, "aRect"); p->aPar = glGetAttribLocation(p->prog, "aPar");
-  p->uScale = glGetUniformLocation(p->prog, "uScale"); p->uView = glGetUniformLocation(p->prog, "uView"); p->uTex = glGetUniformLocation(p->prog, "uTex"); p->uTex2 = glGetUniformLocation(p->prog, "uTex2"); p->uLight = glGetUniformLocation(p->prog, "uLight");
+  p->uScale = glGetUniformLocation(p->prog, "uScale"); p->uView = glGetUniformLocation(p->prog, "uView"); p->uOrg = glGetUniformLocation(p->prog, "uOrg"); p->uTex = glGetUniformLocation(p->prog, "uTex"); p->uTex2 = glGetUniformLocation(p->prog, "uTex2"); p->uLight = glGetUniformLocation(p->prog, "uLight");
   return 1;
 }
 
@@ -186,8 +186,12 @@ int gfx_init(int w, int h) {
   return 1;
 }
 void gfx_sides(int left, int right) { sideL = left; sideR = right; }
-void gfx_resize(int w, int h) { surfW = w - sideL - sideR; surfH = h; scl = (float)surfW / SB_W; glViewport(sideL, 0, surfW, h); }
-static int page_x(void) { return curFbo == screenFbo ? sideL : 0; } /* where the page starts across: on the screen after its left strip, in a picture of its own at 0 */
+void gfx_resize(int w, int h) { surfW = w; surfH = h; scl = (float)(w - sideL - sideR) / SB_W; glViewport(0, 0, w, h); }
+static int page_x(void) { return curFbo == screenFbo ? sideL : 0; } /* where the page starts across: on the screen after its left side, in a picture of its own at 0 */
+float gfx_bleed(int right) { if (curFbo != screenFbo || scl <= 0) return 0; return (float)((right != 0) == !mirN ? sideR : sideL) / scl; } /* how far a page's side goes on under the bars, in layout units (a mirrored page: the other side) */
+/* a span as wide as the page: on to the screen's edges */
+static int bleed(float *x0, float *x1) { if ((!sideL && !sideR) || curFbo != screenFbo) return 0; float W = (float)(surfW - sideL - sideR) / scl; if (*x0 > 0.5f || *x1 < W - 0.5f) return 0;
+  float a = -(float)sideL / scl, b = W + (float)sideR / scl; if (*x0 > a) *x0 = a; if (*x1 < b) *x1 = b; return 1; }
 float gfx_scale(void) { return scl; }
 int gfx_draw_calls(void) { return drawCalls; }
 static long poolBytes, texBytes; static int npool, texCount;
@@ -217,6 +221,7 @@ static void use(int p) {
   Prog *P = &progs[p]; if (curGlProg != p) { glUseProgram(P->prog); curGlProg = p; }
   if (!P->set || P->cScl != scl) glUniform1f(P->uScale, scl);
   if (!P->set || P->cVw != (float)surfW || P->cVh != (float)surfH) glUniform2f(P->uView, (float)surfW, (float)surfH);
+  { float org = (float)page_x(); if (!P->set || P->cOrg != org) glUniform1f(P->uOrg, org); P->cOrg = org; }
   if (!P->set) { if (P->uTex >= 0) glUniform1i(P->uTex, 0); if (P->uTex2 >= 0) glUniform1i(P->uTex2, 1); }
   if (P->uLight >= 0 && (!P->set || P->cLx != lightX || P->cLy != lightY)) glUniform2f(P->uLight, lightX, lightY);
   P->set = 1; P->cScl = scl; P->cVw = (float)surfW; P->cVh = (float)surfH; P->cLx = lightX; P->cLy = lightY;
@@ -267,7 +272,7 @@ void gfx_invalidate_state(void) { curProg = -1; curTex = 0; } /* someone else dr
 double gfx_flush_ms(int reset) { double v = flushN ? flushMs : 0; if (reset) { flushMs = 0; flushN = 0; } return v; }
 void gfx_set_screen_fbo(GLuint fbo) { if (curFbo == screenFbo) curFbo = fbo; screenFbo = fbo; }
 void gfx_begin(uint32_t c) {
-  glBindFramebuffer(GL_FRAMEBUFFER, screenFbo); curFbo = screenFbo; sd = 0; glViewport(sideL, 0, surfW, surfH); /* (each frame: a blit or a turn may have left another) */
+  glBindFramebuffer(GL_FRAMEBUFFER, screenFbo); curFbo = screenFbo; sd = 0; glViewport(0, 0, surfW, surfH); /* (each frame: a blit or a turn may have left another) */
   scrDirty = 0; frameCounter++; pool_age(); vboCur = (vboCur + 1) % 3; if (clientVtx != 1) bind_buf(vbos[vboCur]); vboOff = 0; /* this frame's buffer: the GPU finished with it two frames ago */
   nvtx = 0; curProg = -1; curTex = 0; nclip = 0; nopac = 0; curOpac = 1; noff = 0; curOx = curOy = 0; nsc = 0; curSx = curSy = 1; drawCalls = quadsDrawn = 0; fillFrames++;
   glDisable(GL_SCISSOR_TEST);
@@ -282,7 +287,7 @@ static uint32_t to_abgr(uint32_t c) { /* 0xAARRGGBB -> bytes R,G,B,A in memory (
   float a = ((c >> 24) & 255) * curOpac;
   return ((uint32_t)(a + 0.5f) << 24) | ((c & 255) << 16) | (c & 0xff00) | ((c >> 16) & 255);
 }
-static int mirN; static float mirM; /* mirrored: where things go is flipped about a vertical line, the things themselves (pictures, words) are not */
+static float mirM; /* mirrored: where things go is flipped about a vertical line, the things themselves (pictures, words) are not */
 static void xform(float *x, float *y) { *x = (*x - curSox) * curSx + curSox + curOx; *y = (*y - curSoy) * curSy + curSoy + curOy; }
 void gfx_to_screen(float *x, float *y) { xform(x, y); } /* a point where it lands now (offsets and scales applied): glass reads the page under it from there */
 void gfx_mirror_push(float cx) { float y = 0; xform(&cx, &y); mirM = cx; mirN = 1; } /* (the line taken where it is now: transforms pushed later move with the picture) */
@@ -299,6 +304,7 @@ static void quad(int prog, GLuint tex, float x, float y, float w, float h, float
   /* the rectangle in the current transform */
   float x0 = x, y0 = y, x1 = x + w, y1 = y + h; xform(&x0, &y0); xform(&x1, &y1);
   if (mirN) { mir(&x0, &x1); uint32_t t = c00; c00 = c10; c10 = t; t = c01; c01 = c11; c11 = t; } /* (a sideways gradient turns with it) */
+  if (radius <= 0 && ring <= 0 && !sdfFull) bleed(&x0, &x1);
   if (fillOn) { if (fillOn < 0) fillOn = getenv("SB_FILL") != NULL; if (fillOn) { fill_add(prog, x0 - grow, y0 - grow, x1 + grow, y1 + grow); } }
   float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f, hw = (x1 - x0) * 0.5f, hh = (y1 - y0) * 0.5f;
   if (sdfFull) { float a0 = sdfR[0], b0 = sdfR[1], a1 = sdfR[0] + sdfR[2], b1 = sdfR[1] + sdfR[3]; xform(&a0, &b0); xform(&a1, &b1); mir(&a0, &a1); /* a piece of a bigger rounded box: its shape is the whole box's */
@@ -644,7 +650,7 @@ void gfx_target_end(void) {
   gfx_flush(); sd--;
   #define saved savedS[sd]
   saved.on = 0; tgtOn = sd > 0; fadeOff = sd > 0;
-  glBindFramebuffer(GL_FRAMEBUFFER, saved.fbo); curFbo = saved.fbo; surfW = saved.surfW; surfH = saved.surfH; scl = saved.scl; glViewport(page_x(), 0, surfW, surfH);
+  glBindFramebuffer(GL_FRAMEBUFFER, saved.fbo); curFbo = saved.fbo; surfW = saved.surfW; surfH = saved.surfH; scl = saved.scl; glViewport(0, 0, surfW, surfH);
   nclip = saved.nclip; nopac = saved.nopac; noff = saved.noff; nsc = saved.nsc; curOpac = saved.curOpac; curOx = saved.curOx; curOy = saved.curOy;
   curSx = saved.curSx; curSy = saved.curSy; curSox = saved.curSox; curSoy = saved.curSoy; curClip = saved.curClip;
   memcpy(clips, saved.clips, sizeof clips); memcpy(opac, saved.opac, sizeof opac); memcpy(offx, saved.offx, sizeof offx); memcpy(offy, saved.offy, sizeof offy); memcpy(scx, saved.scx, sizeof scx); memcpy(scy, saved.scy, sizeof scy); memcpy(sox, saved.sox, sizeof sox); memcpy(soy, saved.soy, sizeof soy); memcpy(scOx, saved.scOx, sizeof scOx); memcpy(scOy, saved.scOy, sizeof scOy);
@@ -655,7 +661,7 @@ void gfx_target_end(void) {
 /* ---- state stacks ------------------------------------------------------------------------- */
 void gfx_xform_point(float *x, float *y) { xform(x, y); } /* layout -> screen, with the offset and scale stacks (for the pointer's rectangles) */
 void gfx_clip_push(float x, float y, float w, float h) {
-  float x0 = x, y0 = y, x1 = x + w, y1 = y + h; xform(&x0, &y0); xform(&x1, &y1); mir(&x0, &x1);
+  float x0 = x, y0 = y, x1 = x + w, y1 = y + h; xform(&x0, &y0); xform(&x1, &y1); mir(&x0, &x1); bleed(&x0, &x1);
   Clip c = { x0, y0, x1 - x0, y1 - y0 };
   if (nclip) { float ax = c.x > curClip.x ? c.x : curClip.x, ay = c.y > curClip.y ? c.y : curClip.y;
     float bx = (c.x + c.w) < (curClip.x + curClip.w) ? (c.x + c.w) : (curClip.x + curClip.w), by = (c.y + c.h) < (curClip.y + curClip.h) ? (c.y + c.h) : (curClip.y + curClip.h);

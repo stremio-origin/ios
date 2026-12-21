@@ -365,7 +365,7 @@ float ph_live_row(float y, Scroll *s, int rowIdx, HitFn focus, int focusedIdx) {
     for (int k = 0; k < 32; k++) { if (!strcmp(BG[k].id, it->id)) { bk = k; break; } if (fr < 0 && !BG[k].seen && (!BG[k].id[0] || 1)) fr = k; }
     if (bk < 0) { for (int k = 0; k < 32; k++) if (!BG[k].id[0]) { bk = k; break; } if (bk < 0) bk = fr >= 0 ? fr : 0; snprintf(BG[bk].id, sizeof BG[bk].id, "%s", it->id); BG[bk].x = tx; BG[bk].a = 0; }
     BG[bk].seen = 1; BG[bk].x += (tx - BG[bk].x) * clampf(dt * 9, 0, 1); BG[bk].a += (1 - BG[bk].a) * clampf(dt * 7, 0, 1);
-    float x = PAD + BG[bk].x - s->pos; if (rtl) x = SB_W - x - D; if (x > SB_W || x + D < 0) continue; gfx_opacity_push(BG[bk].a);
+    float x = PAD + BG[bk].x - s->pos; if (rtl) x = SB_W - x - D; if (x > SB_XR || x + D < SB_XL) continue; gfx_opacity_push(BG[bk].a);
     int all = !strcmp(it->id, LIVE_ALL_ID); float pk = press_hv(x, y + top, D, D + nameH), sc = 1 - 0.05f * pk + 0.05f * phHv, hold = focusedIdx == i ? app_hold_progress() : 0;
     gfx_scale_push(sc, sc, x + D / 2, y + top + D / 2);
     gfx_shadow(x, y + top + 8, D, D, D / 2, 22, BLACK_A(110)); card_draw_round(it, x, y + top, D);

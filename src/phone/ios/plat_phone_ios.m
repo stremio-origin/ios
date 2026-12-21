@@ -152,6 +152,21 @@ int pplat_fold(float *top, float *bottom) {
       extern float ios_draw_scale(void); float k = ios_draw_scale(); *top = (float)f.origin.y * k; *bottom = (float)CGRectGetMaxY(f) * k; return 1; } } }
 #endif
   (void)top; (void)bottom; return 0; }
+/* Opened, closed or turned, an iPhone Duo gives the app another size; the window and the drawing's view follow by
+   themselves, but now and then one of them kept the size before (the page in a corner, the rest of the screen black).
+   Looked at ten times a second: wrong twice running, it is put right, and the page is laid out again (main.c sees the
+   drawing's new size) */
+void pplat_fill_scene(void) { static int off; UIWindowScene *ws = gWin.windowScene; if (!ws || !gVC.isViewLoaded || ws.activationState == UISceneActivationStateBackground) { off = 0; return; }
+  CGSize s = ws.coordinateSpace.bounds.size, w = gWin.bounds.size, v = gVC.view.bounds.size; if (s.width < 1 || s.height < 1) return;
+  int bw = fabs(w.width - s.width) > 0.5 || fabs(w.height - s.height) > 0.5, bv = fabs(v.width - s.width) > 0.5 || fabs(v.height - s.height) > 0.5; if (!bw && !bv) { off = 0; return; } if (++off < 2) return; off = 0;
+  static int told; if (told++ < 20) fprintf(stderr, "[ios] the scene is %.0fx%.0f, the window %.0fx%.0f, its view %.0fx%.0f: put right\n", s.width, s.height, w.width, w.height, v.width, v.height);
+  if (bw) gWin.frame = CGRectMake(0, 0, s.width, s.height); if (gVC.view.superview) gVC.view.frame = gVC.view.superview.bounds; else gVC.view.frame = gWin.bounds; [gVC.view setNeedsLayout]; [gVC.view layoutIfNeeded]; }
+int pplat_rail(float *top, float *bottom) { /* iOS 27.1's own answer: a bar's region at the side the system stands its bars on */
+#if __has_include(<UIKit/UIVerticalBarEdge.h>)
+  if (gVC.isViewLoaded) { if (@available(iOS 27.1, *)) { UIEdgeInsets s = gWin.safeAreaInsets; UIView *v = gVC.view; UIEdgeInsets e = [v edgeInsetsForLayoutRegion:[UIViewLayoutRegion layoutRegionForBarOnEdge:s.right >= s.left ? UIRectEdgeRight : UIRectEdgeLeft extent:64]];
+    if (e.top > 40 && e.top < v.bounds.size.height * 0.5) { extern float ios_draw_scale(void); float k = ios_draw_scale(); *top = (float)e.top * k; *bottom = (float)fmax(e.bottom, s.bottom) * k; return 1; } } }
+#endif
+  (void)top; (void)bottom; return 0; }
 int pplat_tablet_device(void) { return no_turn(); } /* (phone.c: the player's iPad layout, whatever the window's size) */
 static void ios_turn_landscape(int tries) API_AVAILABLE(ios(16.0));
 static void push_back(void) { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.keysym.sym = SDLK_AC_BACK; e.key.keysym.scancode = SDL_SCANCODE_AC_BACK; SDL_PushEvent(&e); e.type = SDL_KEYUP; e.key.state = SDL_RELEASED; SDL_PushEvent(&e); }
