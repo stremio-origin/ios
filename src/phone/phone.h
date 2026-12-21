@@ -220,6 +220,8 @@ float pplat_density(void);
 void  pplat_insets(float *top, float *bottom);
 void  pplat_insets_lr(float *left, float *right); /* each side on its own, in pixels (nothing where a platform has none) */
 int   pplat_unfolded(void);        /* a foldable phone open, the app over the whole inner screen (an iPhone Duo): the tablet's layout both ways up */
+int   pplat_fold(float *top, float *bottom); /* that phone half folded, the fold across the screen: where it is, in pixels; 0: flat, closed, or the fold from top to bottom */
+int   phone_fold(float *top, float *bottom); /* the same in layout units, read a few times a second */
 void  phone_sides(int *left, int *right); /* the strips the page keeps out of now, in pixels (phone_layout) */
 float pplat_keyboard(void);          /* the keyboard's height in pixels (0 = down) */
 extern float KB_H;                   /* the keyboard's height in units: what sits at the bottom rides above it */

@@ -7,6 +7,7 @@ float pplat_density(void) { const char *d = getenv("SB_DENSITY"); return d && at
 static void ins(float *o) { static float v[4]; static int got; if (!got) { got = 1; const char *e = getenv("SB_INSETS"); if (e) sscanf(e, "%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3]); } for (int i = 0; i < 4; i++) o[i] = v[i] * pplat_density(); }
 void pplat_insets(float *top, float *bottom) { float v[4]; ins(v); *top = v[0]; *bottom = v[1]; }
 void pplat_insets_lr(float *left, float *right) { float v[4]; ins(v); *left = v[2]; *right = v[3]; }
+int pplat_fold(float *top, float *bottom) { const char *e = getenv("SB_FOLD"); float t, b; if (!e || sscanf(e, "%f,%f", &t, &b) != 2) return 0; *top = t * pplat_density(); *bottom = b * pplat_density(); return 1; } /* SB_FOLD="465,486": half folded, the fold there, in points */
 int pplat_unfolded(void) { const char *e = getenv("SB_UNFOLDED"); return e && atoi(e) > 0; }
 int pplat_open_player(const char *url, const char *title, const char *headers, double startSec, const char *key) {
   fprintf(stderr, "[play] phone player: %s (%s) from %.0f s, key %s%s%s\n", url, title, startSec, key, headers && *headers ? ", headers " : "", headers ? headers : ""); return 1; }

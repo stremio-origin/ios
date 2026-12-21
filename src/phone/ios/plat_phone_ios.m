@@ -143,6 +143,15 @@ static int is_pad(void) { return UIDevice.currentDevice.userInterfaceIdiom == UI
 static int no_turn(void) { if (is_pad()) return 1; if (!gWin) return 0; CGSize b = gWin.bounds.size; return fmin(b.width, b.height) >= 600; } /* an iPad: the player never turns it (it plays upright too, and in any window) */
 int pplat_ipad(void) { return is_pad(); } /* (the words that name the device: ph_td) */
 int pplat_unfolded(void) { return !is_pad() && no_turn(); } /* (an iPhone Duo open; half of its screen, in Split View, is a phone's window) */
+/* an iPhone Duo half folded, the fold across the screen (as a small laptop): where the fold is in the window, in pixels
+   (iOS 27.1's "division"; it is active only while the phone is part open). Built with an older SDK: never */
+int pplat_fold(float *top, float *bottom) {
+#if __has_include(<UIKit/UIViewReservedRegion.h>)
+  if (gWin && !is_pad()) { if (@available(iOS 27.1, *)) { CGSize b = gWin.bounds.size;
+    for (UIViewReservedRegion *r in [gWin reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) { CGRect f = r.frame; if (!r.isActive || f.size.width < b.width * 0.8 || f.size.height > b.height * 0.4) continue;
+      extern float ios_draw_scale(void); float k = ios_draw_scale(); *top = (float)f.origin.y * k; *bottom = (float)CGRectGetMaxY(f) * k; return 1; } } }
+#endif
+  (void)top; (void)bottom; return 0; }
 int pplat_tablet_device(void) { return no_turn(); } /* (phone.c: the player's iPad layout, whatever the window's size) */
 static void ios_turn_landscape(int tries) API_AVAILABLE(ios(16.0));
 static void push_back(void) { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.keysym.sym = SDLK_AC_BACK; e.key.keysym.scancode = SDL_SCANCODE_AC_BACK; SDL_PushEvent(&e); e.type = SDL_KEYUP; e.key.state = SDL_RELEASED; SDL_PushEvent(&e); }

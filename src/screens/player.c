@@ -55,6 +55,11 @@
 #include "ui/subfonts.h"
 #include "ui/asssubs.h"
 #include "screens/pstudio.h"
+#ifdef SB_PHONE
+extern float phone_film_h(void); static float film_h(void) { return phone_film_h(); } /* (an iPhone Duo half folded: the film on the upper half) */
+#else
+static float film_h(void) { return SB_H; }
+#endif
 
 /* ---- the stream's text, read for the info chips: resolution, HDR, audio ---- */
 static void lower(const char *s, char *out, size_t cap) { size_t i = 0; for (; s[i] && i + 1 < cap; i++) out[i] = (char)tolower((unsigned char)s[i]); out[i] = 0; }
@@ -747,8 +752,8 @@ static void ass_sync(void) {
   int slow = asssubs_too_slow();
   if (slow) { P.assPlain = 1; asssubs_close(); openN = -1; /* (the track's lines stay as read: kept with their events, mkvsubs.c) */ if (slow == 1) toast(T("Styled subtitles are too heavy here: shown plain"), 4000, NULL); return; }
   /* the picture's rectangle: fitted inside the screen (Fill and Zoom: the screen) */
-  float vx = 0, vy = 0, vw = SB_W, vh = SB_H; int w = video_width(), h = video_height();
-  if (w > 0 && h > 0 && !strcmp(P.aspect, "fit")) { float a = (float)w / h; if (a > SB_W / SB_H) { vh = SB_W / a; vy = (SB_H - vh) / 2; } else { vw = SB_H * a; vx = (SB_W - vw) / 2; } }
+  float vx = 0, vy = 0, vw = SB_W, FH = film_h(), vh = FH; int w = video_width(), h = video_height();
+  if (w > 0 && h > 0 && !strcmp(P.aspect, "fit")) { float a = (float)w / h; if (a > SB_W / FH) { vh = SB_W / a; vy = (FH - vh) / 2; } else { vw = FH * a; vx = (SB_W - vw) / 2; } }
   VidState vs = video_state(); double t = video_time() - P.subDelay, rate = 1; if (ext) t = sync_map(t, &rate);
   asssubs_set_line(pos_pct() > 8 ? pos_pct() - 8 : 0); /* the Position setting: 8 % (the default) leaves styled lines where the script puts them */
   asssubs_tick(t, rate, vs == VID_PLAYING && !video_settling(), video_fps(), vx, vy, vw, vh, w, h, SUB_SIZES[size_idx()] / 100.0f);
@@ -1506,7 +1511,7 @@ static void apply_aspect(void);
 void player_layout_changed(void) { if (P.open && P.started) apply_aspect(); } /* the screen turned (a phone): the picture placed again */
 void player_reapply_window(void);
 static void apply_aspect(void) {
-  int vw = video_width(), vh = video_height(); float W = SB_W, H = SB_H; P.lastVw = vw; P.lastVh = vh;
+  int vw = video_width(), vh = video_height(); float W = SB_W, H = film_h(); P.lastVw = vw; P.lastVh = vh;
   if (growPending || growAt > 0 || shrinkAt > 0) return; /* a preview growing or shrinking places the picture itself every frame (its framing comes as it ends): never a full-screen jump in the middle */
   if (!vw || !vh) { video_set_window(0, 0, W, H); return; }
   float fit = fminf(W / vw, H / vh), fill = fmaxf(W / vw, H / vh), k = fit; int wide = fabsf((float)vw / vh - W / H) < 0.03f;

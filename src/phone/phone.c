@@ -32,6 +32,11 @@ static int tabRaw; /* the size makes it a tablet (decided in phone_layout, befor
    has the same on both, and stays as it was */
 __attribute__((weak)) void pplat_insets_lr(float *left, float *right) { *left = 0; *right = 0; }
 __attribute__((weak)) int pplat_unfolded(void) { return 0; } /* (a foldable phone open, the app over the whole inner screen) */
+__attribute__((weak)) int pplat_fold(float *top, float *bottom) { (void)top; (void)bottom; return 0; }
+static float foldT, foldB; static int foldOn; /* half folded: the fold's top and bottom, in pixels */
+int phone_fold(float *top, float *bottom) { if (!foldOn || SB_H <= SB_W) return 0; *top = foldT / pxPerUnit; *bottom = foldB / pxPerUnit; return 1; }
+static void fold_tick(void) { float t = 0, b = 0; int on = pplat_fold(&t, &b); if (on == foldOn && (!on || (fabsf(t - foldT) < 1 && fabsf(b - foldB) < 1))) return;
+  if (on != foldOn) fprintf(stderr, "[phone] %s\n", on ? "half folded: the film over the fold, its controls under it" : "flat again"); foldOn = on; foldT = t; foldB = b; extern void player_layout_changed(void); player_layout_changed(); }
 static int sideL, sideR; /* the strips, in pixels */
 static void sides_ask(int dw, int *l, int *r) { float a = 0, b = 0; pplat_insets_lr(&a, &b); if (fabsf(a - b) < 1) a = b = 0; float m = dw / 4.0f; *l = (int)(clampf(a, 0, m) + 0.5f); *r = (int)(clampf(b, 0, m) + 0.5f); }
 void phone_sides(int *left, int *right) { *left = sideL; *right = sideR; }
@@ -324,6 +329,7 @@ void ph_sheet_anchor(float x, float y, float w, float h) { gfx_to_screen(&x, &y)
 int ph_sheet_anchored(float r[4]) { if (!anc.on || !ph_tablet()) return 0; r[0] = anc.r[0] - (colOn ? colX : 0); r[1] = anc.r[1]; r[2] = anc.r[2]; r[3] = anc.r[3]; return 1; } /* (in the sheet's own units: its column) */
 static float sheet_top(float ch, float e, float pulled) { float m = 12; if (!ph_tablet()) return SB_H - INS_B - m - ch * e + pulled + (1 - e) * (INS_B + m);
   if (anc.on) { float y = anc.below ? anc.r[1] + anc.r[3] + 14 - m : anc.r[1] - m; y = clampf(y, insT0 + 16, fmaxf(insT0 + 16, SB_H - ch - 16)); return y + (1 - e) * 16 + pulled; } /* a popover: under its button (a top one), else beside it, its top level with it */
+  { float ft, fb; if (phone_fold(&ft, &fb) && ch <= SB_H - fb - INS_B - 32) { float yf = fb + (SB_H - INS_B - fb - ch) / 2; return yf + (1 - e) * (SB_H - yf) + pulled; } } /* (half folded: the card whole on the lower half, never across the fold) */
   float yc = fmaxf(insT0 + 16, fminf(fmaxf((SB_H - ch) / 2, INS_T + 16), SB_H - INS_B - 16 - ch)); return yc + (1 - e) * (SB_H - yc) + pulled; } /* (clear of the top bar when it fits under it: a tall card cut through the tab bar) */
 float sheet_panel_bare(float h, float a) {
   float m = 12, e = 1 - powf(1 - a, 3), pulled = pull.pos < 0 ? -pull.pos : 0, ch = h - INS_B + 10, y = sheet_top(ch, e, pulled);
@@ -868,6 +874,7 @@ void phone_tick(float dt) { phDt = dt; frameNo++; ph_native_field_frame(); ph_is
   if (F.down && !F.drag && !F.pressed && !F.caught && app_now() - F.t0 >= HOLD_AFTER) { F.pressed = 1; if (sheet || app_overlay || (!in_bar(F.y0) && !sideShown)) app_pointer_button(1, F.x, F.y); }
   if (F.down && F.rc && F.pressed && !F.rcSkip) { extern void app_hold_skip(void); F.rcSkip = 1; F.rcFrame = (unsigned)frameNo; app_hold_skip(); } /* a right-click: the card's menu at once */
   if (PT.rcUp && (!F.down || F.drag || F.caught || (F.rcSkip && (ph_sheet_on() || (unsigned)frameNo - F.rcFrame >= 6)))) { PT.rcUp = 0; PT.btn = 0; if (F.down) { extern void app_pointer_cancel_act(void); app_pointer_cancel_act(); F.moved = 99; ptr_finger(SDL_FINGERUP, PT.nx, PT.ny, SDL_GetTicks()); } } /* (let go at once: once its menu is up; on a button, nothing) */ /* (on the bar, its row of choices or the mini player: the page under them never held) */ /* a finger that rests: OK held */
+  if (!(frameNo % 6)) fold_tick();
   if (app_now() - insAt < 1.5 || !(frameNo % 30)) { static int n; if (!(n++ % 6) || app_now() - insAt >= 1.5) { float t, b; pplat_insets(&t, &b); insT0 = t / pxPerUnit; INS_B = b / pxPerUnit; int l, r; sides_ask(lastDw, &l, &r); if (l != sideL || r != sideR) { phone_layout(lastDw, lastDh); gfx_resize(lastDw, lastDh); } } } INS_T = insT0 + top_room(); /* after a turn the system bars come back a moment later */ /* (a tablet: its top bar's room under them, every frame: it follows the size, the page, the mini player) */
   keyboard_tick(); cast_pump();
 }
