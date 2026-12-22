@@ -62,14 +62,23 @@ static Tween uiA, lockA, bubA, lvlA, jumpA, panA; static int locked, lvlKind, ju
 /* an iPad (any window): the player is never turned, so it lays out upright too; its panels are a side panel (sideways)
    or a card from the bottom (upright), the subtitles kept on the film (src/phone/phone.c sizes its units) */
 static int pad(void) { return ph_player_pad(); }
-static float PM(void) { return pad() ? 24 : 0; } /* an iPad: a wider margin round the controls (its rounded corners, held further off) */
+static float PM(void) { return pad() ? 24 : SB_W > SB_H ? phone_side_units() : 0; } /* (a foldable's cover sideways: clear of its camera; upright, the camera is above them) */ /* an iPad: a wider margin round the controls (its rounded corners, held further off) */
 float phone_pm(void) { return PM(); } /* (player.c: a channel's card under the top row) */
 int phone_fit_only(void) { return pad() && SB_H > SB_W; } /* an iPad upright: the film always whole (filled or zoomed, a wide film would lose most of its width): no size pill, no pinch; sideways its size comes back */
-static void film_box(float *top, float *h) { int vw = video_width(), vh = video_height(); float fa = vw > 0 && vh > 0 ? (float)vw / vh : 16.0f / 9, fh = SB_W / fa; if (fh > SB_H) fh = SB_H;
+/* ---- an iPhone Duo half folded, standing as a small laptop: the film on the upper half, every control on the lower one
+   (they cover nothing there, so they stay), a tray opened over them. Nothing across the fold ---- */
+static int table(void) { float t, b; return pad() && phone_fold(&t, &b); }
+float phone_film_h(void) { float t, b; return pad() && phone_fold(&t, &b) ? t : SB_H; } /* the height the film has: the screen's, or down to the fold */
+static float ctl_top(void) { float t, b; return pad() && phone_fold(&t, &b) ? b : SB_H > SB_W ? phone_side_units() * 0.8f : 0; } /* where the controls' part of the screen starts */
+static float barY(void);
+static float ctl_mid(void) { return table() ? (ctl_top() + 170 + PM() + barY() - 40) / 2 : SB_H / 2 - 20; } /* the play button's height */
+static float film_mid(void) { return phone_film_h() / 2; }
+static void film_box(float *top, float *h) { int vw = video_width(), vh = video_height(); float fa = vw > 0 && vh > 0 ? (float)vw / vh : 16.0f / 9, fh = SB_W / fa, FH = phone_film_h(); if (fh > FH) fh = FH;
   if (!phone_fit_only() && strcmp(player_aspect(), "fit")) { float fill = fmaxf(SB_W / fa, SB_H) / fminf(SB_W / fa, SB_H); fh = fminf(SB_H, fh * fill); } /* (filled or zoomed: as much of the screen as it covers) */
-  *h = fh; *top = (SB_H - fh) / 2; } /* the film's part of the screen (its picture's shape, 16:9 before it is known) */
+  *h = fh; *top = (FH - fh) / 2; } /* the film's part of the screen (its picture's shape, 16:9 before it is known) */
 static void pan_geo(float *x, float *y, float *w, float *h) { /* the panel's place */
   if (!pad()) { float pw = SB_W * 0.52f > 1200 ? 1200 : SB_W * 0.52f; *x = SB_W - pw - 20; *y = 20; *w = pw; *h = SB_H - 40; return; } /* a phone: a column of glass on the right */
+  if (table()) { *w = fminf(SB_W - 56, 1040); *x = (SB_W - *w) / 2; *y = ctl_top() + 12; *h = SB_H - *y - 28; return; } /* half folded: the lower half */
   if (SB_H > SB_W) { float ft, fh; film_box(&ft, &fh); float w2 = fminf(SB_W - 56, 1040), h2 = clampf(SB_H - ft - fh - 40, SB_H * 0.42f, SB_H - 220); *x = (SB_W - w2) / 2; *w = w2; *h = h2; *y = SB_H - h2 - 28; return; } /* an iPad upright: a card from the bottom, as much of the film left over it as it can */
   float pw = fminf(SB_W * 0.44f, 1000); *x = SB_W - pw - 28; *y = 28; *w = pw; *h = SB_H - 56; } /* an iPad sideways: a side panel, no wider than a sheet's card, the film left of it */
 static SbRect pillR[10], orgR; static int shownKind, srcF = -1, infoRow = -1; static Tween infoA; static double downAt; /* pillR: where each pill was drawn (a panel grows from it); srcF: the addon shown (-1 all); infoRow: the stream whose details are up */
@@ -153,7 +162,7 @@ static void a_dl(int a, int b) { (void)a; (void)b; if (dlMode == 2) { dlOpen = !
   if (ph_dl_add_quiet(&it, vid, ep, st)) pplat_haptic(); } /* (a torrent playing: it keeps what plays from now on, the film as it is) */
 static void a_zap(int sd, int b) { (void)b; keep(); live_zap(sd > 0 ? 1 : -1); pplat_haptic_k(HK_TICK, 0.6f); } /* a channel: the next one, or the one before */
 static void a_todl(int a, int b) { (void)a; (void)b; player_back(); app_go(SCR_DISC, NULL, 1); }
-#define TOPY (74.0f + PM())
+#define TOPY (74.0f + PM() + ctl_top())
 #define TOPR 48.0f
 #define DLX (SB_W - 320 - PM())
 /* the download button held: it opens into a card with everything about the download (how far, how much, how fast,
@@ -536,7 +545,7 @@ static void notice_draw(float osd) {
   gfx_opacity_pop(); gfx_scale_pop();
 }
 /* ---- the frame ---- */
-#define TOPY (74.0f + PM())
+#define TOPY (74.0f + PM() + ctl_top())
 #define TOPR 48.0f
 #define LOCKX (SB_W - 204 - PM())
 #define TVX (SB_W - 88 - PM())
@@ -578,7 +587,7 @@ static void ext_layer(void) {
     if (t && asp > 0) { float u0, v0, u1, v1; img_cover_uv(asp, SB_W / SB_H, 1, &u0, &v0, &u1, &v1); gfx_image(t, 0, 0, SB_W, SB_H, 0, WHITE_A(255), u0, v0, u1, v1); }
     gfx_rect(0, 0, SB_W, SB_H, BLACK_A(150));
     /* "Playing on <TV>": in the middle with its sign while the controls are away, under the play button with them */
-    float cy = SB_H / 2 - 20, ty = cy + 18 + (86 + 46 - 18) * a; char ln[160]; snprintf(ln, sizeof ln, "%s", T1("Playing on {name}", "name", name));
+    float cy = ctl_mid(), ty = cy + 18 + (86 + 46 - 18) * a; char ln[160]; snprintf(ln, sizeof ln, "%s", T1("Playing on {name}", "name", name));
     if (a < 0.99f) { gfx_opacity_push(1 - a); icon_draw("ph_airplay", SB_W / 2 - 48, cy - 110, 96, WHITE_A(235)); gfx_opacity_pop(); }
     text_draw(ln, SB_W / 2 + 1, ty + 2, 34 - 6 * a, 800, BLACK_A(110), 0, SB_W - 160, ALIGN_CENTER); text_draw(ln, SB_W / 2, ty, 34 - 6 * a, 800, WHITE_A(240), 0, SB_W - 160, ALIGN_CENTER);
     gfx_opacity_pop(); }
@@ -670,6 +679,7 @@ void phone_player_draw(void) {
     if (!lv && !locked) { if (player_failed()) { if (!ui_on()) ui_show(1); keep(); } else if (ui_on() && !panel) ui_show(0); } /* the first loading is the title's art, its logo and line alone: no controls over it (a failure brings them back, for Back and Sources) */ }
   { float hx, hy; if (ph_pointer(&hx, &hy) && ui_on() && app_now() - ptrAt < 60 && (hy > barY() - 70 || hy < 170 + PM())) keep(); } /* (the pointer resting on the controls: they stay) */
   if (kbLvlAt > 0 && app_now() - kbLvlAt > 1.0 && G.mode != 3) { kbLvlAt = 0; tween_to(&lvlA, 0, 0.4f, EASE_CSS_EASE); } /* (the volume set by its keys: the meter goes) */
+  if (table() && player_live() && !locked && !panel) { if (!ui_on() && !G.on) ui_show(1); keep(); } /* (half folded: the controls stay) */
   if (ui_on() && play && !panel && !G.on && app_now() > hideAt) ui_show(0);
   tween_tick(&uiA, phDt); tween_tick(&panA, phDt);
   tween_to(&lockA, locked && app_now() - lockShownAt < 2.5 ? 1 : 0, 0.2f, EASE_CSS_EASE); tween_tick(&lockA, phDt);
@@ -691,10 +701,10 @@ void phone_player_draw(void) {
   { int sk = (G.mode == 4 || G.mode == 1) && sp_active(); tween_to(&seekK, sk, sk ? 0.18f : 0.45f, EASE_CSS_EASE); tween_tick(&seekK, phDt); } /* (seeking with previews: everything but the bar steps back) */
   float a = locked ? 0 : uiA.v * (1 - panA.v); /* a panel up: the controls slide away behind it */
   if (a > 0.01f) { gfx_opacity_push(a);
-    gfx_rrect_v(0, 0, SB_W, 300, 0, BLACK_A(185), BLACK_A(0)); { float rw = SB_W * 0.62f, rh = 300; gfx_alpha_tex(gfx_radial_tex(), -rw, -rh, 2 * rw, 2 * rh, BLACK_A(95)); } /* a deeper shade at the top left, fading every way from the corner (a band with a hard edge at the middle before): the logo stands out on bright pictures */ gfx_rrect_v(0, SB_H - 380, SB_W, 380, 0, BLACK_A(0), BLACK_A(185));
+    if (!table()) { gfx_rrect_v(0, 0, SB_W, 300, 0, BLACK_A(185), BLACK_A(0)); { float rw = SB_W * 0.62f, rh = 300; gfx_alpha_tex(gfx_radial_tex(), -rw, -rh, 2 * rw, 2 * rh, BLACK_A(95)); } /* a deeper shade at the top left, fading every way from the corner (a band with a hard edge at the middle before): the logo stands out on bright pictures */ gfx_rrect_v(0, SB_H - 380, SB_W, 380, 0, BLACK_A(0), BLACK_A(185)); } /* (half folded: nothing over the film to shade) */
     /* the top: slides up as it goes */
     gfx_offset_push(0, -(1 - a) * 150); gfx_opacity_push(1 - seekK.v);
-    gfx_rrect(SB_W / 2 - 36, 14, 72, 8, 4, WHITE_A(130)); /* a handle at the top: a swipe down closes it */
+    gfx_rrect(SB_W / 2 - 36, ctl_top() + 14, 72, 8, 4, WHITE_A(130)); /* a handle at the top: a swipe down closes it */
     title_draw(48 + PM(), SB_W - 680 - PM()); /* (no back button: a swipe down or the phone's Back closes it) */
     { int cs = cast_icon_state(); if (cs == 0) gfx_opacity_push(0.5f); circle(TVX, TOPY, TOPR, cs == 3 ? "ph_cast_on" : "ph_cast", 0, a_tv, 0); /* (connected: the TV-connected icon, nothing else) */ if (cs == 0) gfx_opacity_pop();
       if (cs == 2) { float ph = fmodf((float)app_now(), 1.2f) / 1.2f, rr = TOPR + 4 + 14 * ph; gfx_ring(TVX - rr, TOPY - rr, 2 * rr, 2 * rr, rr, 2.5f, col_alpha(ACC2 | 0xff000000u, 0.7f * (1 - ph))); } } circle(LOCKX, TOPY, TOPR, "lock", 0, a_lock, 0);
@@ -726,7 +736,7 @@ void phone_player_draw(void) {
           text_draw(kept, cx2 + 22 + 12 + 12, my - text_line_height(24) / 2.0f, 24, 700, WHITE_A(235), 0, 0, ALIGN_LEFT); gfx_opacity_pop(); } } }
     gfx_opacity_pop(); gfx_offset_pop();
     /* the middle */
-    float cx = SB_W / 2, cy = SB_H / 2 - 20, gap = 290; static Tween midA; tween_to(&midA, player_live() ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_tick(&midA, phDt); /* not before the picture runs: the title's logo and its line show the loading */
+    float cx = SB_W / 2, cy = ctl_mid(), gap = 290; static Tween midA; tween_to(&midA, player_live() ? 1 : 0, 0.3f, EASE_CSS_EASE); tween_tick(&midA, phDt); /* not before the picture runs: the title's logo and its line show the loading */
     int midHits = nhit; gfx_opacity_push(midA.v * (1 - seekK.v)); { float k = 0.86f + 0.14f * a; gfx_scale_push(k, k, cx, cy); }
     extern int player_live_channel(void); int chz = player_live_channel() && live_lineup_n() > 1, lvb = live_now(); /* a channel: the one before and the next one in place of the jumps; another live broadcast: neither */
     if (chz) for (int sd = -1; sd <= 1; sd += 2) { float bx = cx + sd * gap; circle(bx, cy, 64, "", 0, a_zap, sd); icon_draw_rot("p_next", bx - 34, cy - 34, 68, WHITE_A(240), sd < 0 ? 180 : 0); }
@@ -790,7 +800,7 @@ void phone_player_draw(void) {
       for (int i = 0; i < n; i++) { int lit = (K[i] == panel) || (K[i] == 4 && panel == 3); PFn fn = K[i] == 7 ? a_next : K[i] == 8 ? a_size : a_panel; { if (K[i] == 8) pillLK = aspK.v; float pw_ = pill(x, y, I[i], L[i], lit || (K[i] == 6 && fabsf(speed - 1) > 0.01f) || (K[i] == 8 && strcmp(player_aspect(), "fit")), fn, K[i]); /* lit too: a speed or a size other than the usual */ if (K[i] >= 0 && K[i] < 10) pillR[K[i]] = rect(x, y, pw_, 78); x += pw_ + 14; } } }
     gfx_opacity_pop();
     gfx_offset_pop(); gfx_opacity_pop(); }
-  if (waitA.v * (1 - seekK.v) > 0.01f) { float cx = SB_W / 2, cy = SB_H / 2 - 20; gfx_opacity_push(waitA.v * (1 - seekK.v)); /* (seeking with previews: the picture has the middle) */ gfx_circle(cx, cy, 86, BLACK_A((int)(115 * fmaxf(a, 0.6f)))); spinner(cx, cy, 52); /* (its disc never thinner than without the controls: no gap as they fade in) */ gfx_opacity_pop(); } /* on its own: with the controls or without */
+  if (waitA.v * (1 - seekK.v) > 0.01f) { float cx = SB_W / 2, cy = ctl_mid(); gfx_opacity_push(waitA.v * (1 - seekK.v)); /* (seeking with previews: the picture has the middle) */ gfx_circle(cx, cy, 86, BLACK_A((int)(115 * fmaxf(a, 0.6f)))); spinner(cx, cy, 52); /* (its disc never thinner than without the controls: no gap as they fade in) */ gfx_opacity_pop(); } /* on its own: with the controls or without */
   { void ph_glass_picture_live(const unsigned char *rgba, int w, int h); int frost = panA.v > 0.01f || dlyA.v > 0.01f; /* the glass: the film copied a quarter size as often as the copies come back, while anything of the player's shows */
     if ((a > 0.01f || frost) && player_live()) { void video_snap_ask(int w, int h); int video_snap_take(unsigned char *rgba, int cap, int *w, int *h);
 #ifdef SB_IOS
@@ -842,13 +852,13 @@ void phone_player_draw(void) {
     if (kv >= 0 && G.mode != 2 && G.mode != 3) { if (vBoost > 1.001f && kv < 1) { vBoost = 1; video_set_volume(100, 0); sentVol = 100; } lvlKind = 3; lvl = vBoost > 1.001f ? vBoost : kv; tween_to(&lvlA, 1, 0.15f, EASE_CSS_EASE); keyAt = app_now(); }
     if (keyAt > 0 && app_now() - keyAt > 1.2 && G.mode != 3) { keyAt = 0; tween_to(&lvlA, 0, 0.4f, EASE_CSS_EASE); } }
 #endif
-  if (lvlA.v > 0.01f) { float h = fminf(SB_H * 0.42f, 560), w = 70, x = lvlKind == 2 ? 120 : SB_W - 120 - w, y = SB_H / 2 - h / 2; gfx_opacity_push(lvlA.v);
+  if (lvlA.v > 0.01f) { float h = fminf(SB_H * 0.42f, 560), w = 70, x = lvlKind == 2 ? 120 : SB_W - 120 - w, y = film_mid() - h / 2; gfx_opacity_push(lvlA.v);
     float bst = lvlKind == 3 && lvl > 1 ? lvl - 1 : 0; static Tween redT; tween_to(&redT, bst > 0 ? 1 : 0, 0.25f, EASE_CSS_EASE); tween_tick(&redT, phDt);
     pglass(x, y, w, h, w / 2, BLACK_A(96), BLACK_A(150), 0, 0); gfx_ring(x, y, w, h, w / 2, 1.5f, col_mix(WHITE_A(50), RGBA(0xff, 0x4d, 0x4d, 200), redT.v)); float f = (h - 16) * (lvl > 1 ? 1 : lvl); if (f > 0) gfx_rrect(x + 8, y + h - 8 - f, w - 16, f, (w - 16) / 2, col_mix(WHITE_A(235), WHITE_A(120), redT.v));
     if (bst > 0) { float fb = (h - 16) * bst; gfx_rrect(x + 8, y + h - 8 - fb, w - 16, fb, (w - 16) / 2, RGB(0xff, 0x4d, 0x4d)); } /* the boost: red, filling the meter again from the bottom */
     icon_draw(lvlKind == 2 ? "sun" : "p_spk", x + w / 2 - 22, y - 60, 44, col_mix(WHITE_A(230), RGB(0xff, 0x6b, 0x6b), redT.v));
     { char pc[16]; snprintf(pc, sizeof pc, "%d%%", (int)(lvl * 100 + 0.5f)); text_draw(pc, x + w / 2, y + h + 16, 26, 800, col_mix(WHITE_A(235), RGB(0xff, 0x6b, 0x6b), redT.v), 0, 0, ALIGN_CENTER); } gfx_opacity_pop(); }
-  if (jumpA.v > 0.01f) { float cx = jumpDir < 0 ? SB_W * 0.2f : SB_W * 0.8f, cy = SB_H / 2, r = 120 + 40 * (1 - jumpA.v); gfx_opacity_push(jumpA.v);
+  if (jumpA.v > 0.01f) { float cx = jumpDir < 0 ? SB_W * 0.2f : SB_W * 0.8f, cy = film_mid(), r = 120 + 40 * (1 - jumpA.v); gfx_opacity_push(jumpA.v);
     gfx_circle(cx, cy, r, WHITE_A(36)); char t[16]; snprintf(t, sizeof t, "%s%d s", jumpDir < 0 ? "\xe2\x88\x92" : "+", seek_step() * jumps); text_draw(t, cx, cy - text_line_height(40) / 2.0f, 40, 800, WHITE_A(250), 0, 0, ALIGN_CENTER); gfx_opacity_pop();
     if (app_now() - jumpAt > 0.6) { tween_to(&jumpA, 0, 0.3f, EASE_CSS_EASE); if (jumpA.v < 0.02f) jumps = 0; } }
   { extern int player_failed(void); static Tween hintA; int on = !player_live() && !player_failed() && !locked && app_now() - openAt > 1.2 && G.mode != 10 && !player_live_channel(); /* the loading: how to leave it, softly */
@@ -878,7 +888,7 @@ static void prev_pic(double t, float cx, float bottom, float a) { SpPic p; if (a
    0: no picture yet (the plain bubble stays) */
 static int prev_strip(double t, double from, int showDelta, float a) {
   SpPic m; if (a <= 0.01f || !sp_get_at(t, 1, -1, &m)) return 0; double sl = sp_slot(); float land = SB_W > SB_H, k = ease_apply(EASE_OUT, clampf(seekK.v, 0, 1));
-  float cw = pad() ? (land ? fminf(SB_W * 0.36f, 940) : SB_W * 0.56f) : land ? fminf(SB_W * 0.34f, 680) : SB_W * 0.64f, ch = cw * m.h / m.w; if (ch > cw * 0.62f) ch = cw * 0.62f; /* (never taller than its 16:9 room) */ float cx = SB_W / 2, cy = SB_H * (land ? 0.40f : 0.36f) + 18 * (1 - k), nw = cw * 0.7f, nh = ch * 0.7f, gap = 30, rc = 30, rn = 24;
+  float cw = pad() ? (land ? fminf(SB_W * 0.36f, 940) : SB_W * 0.56f) : land ? fminf(SB_W * 0.34f, 680) : SB_W * 0.64f, ch = cw * m.h / m.w; if (ch > cw * 0.62f) ch = cw * 0.62f; /* (never taller than its 16:9 room) */ float cx = SB_W / 2, cy = (table() ? film_mid() : SB_H * (land ? 0.40f : 0.36f)) + 18 * (1 - k), nw = cw * 0.7f, nh = ch * 0.7f, gap = 30, rc = 30, rn = 24;
   gfx_opacity_push(a);
   gfx_rect(0, 0, SB_W, SB_H, BLACK_A((int)(70 * k))); /* (the film a little darker behind: the pictures stand out) */
   for (int sd = -1; sd <= 1; sd += 2) { SpPic n; if (!sp_get_at(m.t + sd * sl * 1.2, sd < 0 ? 0 : 2, m.k, &n)) continue; /* its neighbours: smaller, fainter, sliding out from behind it as it opens */

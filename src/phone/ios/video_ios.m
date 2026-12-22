@@ -54,12 +54,13 @@ static double now_s(void) { return CACurrentMediaTime(); }
 static void applySize(void); static void reopen(long long atMs); static void recover(const char *why); static void on_event(const libvlc_event_t *ev, void *ud);
 
 /* ---- the view: the whole window, under the app's drawing; moved and scaled as one (a GPU transform) ---- */
-static CGSize win_size(void) { UIWindow *w = ios_window(); return w ? w.bounds.size : CGSizeMake(1, 1); }
+extern CGRect ios_page_rect(void);
+static CGSize win_size(void) { return ios_window() ? ios_page_rect().size : CGSizeMake(1, 1); } /* (the page's: the window, less a foldable's strip on one side) */
 static UIView *host(void) { return filmHost ? filmHost : extOn && extWin ? extWin.rootViewController.view : (UIView *)ios_window(); } /* where the film's view is: this screen's window, the film's own window, or the other screen's */
 static int away(void) { return filmHost || (extOn && extWin); } /* (in a window of its own: whole there, no moves or sizes of the player's) */
 static void place(void) { if (!view) return; CGSize s = away() ? host().bounds.size : win_size(); CGRect b = CGRectMake(0, 0, s.width, s.height);
   if (filmHost) { BOOL h = av != nil; if (view.hidden != h) view.hidden = h; } /* (iOS's own player shows it there itself) */
-  if (!CGRectEqualToRect(view.bounds, b)) view.bounds = b; CGPoint c = CGPointMake(s.width / 2, s.height / 2); if (!CGPointEqualToPoint(view.center, c)) view.center = c;
+  if (!CGRectEqualToRect(view.bounds, b)) view.bounds = b; CGPoint c = CGPointMake((away() ? 0 : ios_page_rect().origin.x) + s.width / 2, s.height / 2); if (!CGPointEqualToPoint(view.center, c)) view.center = c;
   if (avLayer && !CGRectEqualToRect(avLayer.frame, b)) { [CATransaction begin]; [CATransaction setDisableActions:YES]; avLayer.frame = b; [CATransaction commit]; } }
 static void xf(float k, float tx, float ty) { curK = k; curTx = tx; curTy = ty; if (view) view.transform = away() ? CGAffineTransformIdentity : CGAffineTransformMake(k, 0, 0, k, tx, ty); } /* (on the other screen: kept for the way back, the film whole there) */
 static void xf_stop(void) { if (!view) return; CALayer *p = view.layer.presentationLayer; if (view.layer.animationKeys.count && p) { CGAffineTransform t = p.affineTransform; [view.layer removeAllAnimations]; view.transform = t; curK = (float)t.a; curTx = (float)t.tx; curTy = (float)t.ty; } }

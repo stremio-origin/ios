@@ -231,7 +231,7 @@ static float reviews_draw(float y) {
     /* side by side, swiped across: each card short (its first lines), a tap reads it in full */
     float cwid = cw * 0.84f, ch = 360, gap = 18, ip = 32; if (tb) { int n = (int)((cw + gap) / 538); if (n < 2) n = 2; cwid = R->nc > n ? (cw - gap * n - 60) / n : (cw - gap * (n - 1)) / n; } /* (a tablet: two or three whole cards side by side, the next one peeking in at the edge; the second was cut through its words) */ /* ip: the card's inner margin */ ph_drag(0, y, SB_W, ch, &revS, 0); scroll_tick(&revS); revS.max = R->nc * (cwid + gap) - gap - cw; if (revS.max < 0) revS.max = 0;
     gfx_clip_push(0, y - 10, SB_W, ch + 20);
-    for (int i = 0; i < R->nc; i++) { const RevComment *c = &R->c[i]; float x = PAD + i * (cwid + gap) - revS.pos; if (x > SB_W || x + cwid < 0) continue;
+    for (int i = 0; i < R->nc; i++) { const RevComment *c = &R->c[i]; float x = PAD + i * (cwid + gap) - revS.pos; if (x > SB_XR || x + cwid < SB_XL) continue;
       int hide = c->spoiler && !spoilOpen[i]; float k = 1; if (i < NPOP - 20) { Tween *t = &pop[20 + i]; int in = y < SB_H - INS_B - BAR_H - 160 && y > -ch && x < SB_W - 40 && x > -cwid + 40; if (in && t->to == 0) tween_to(t, 1, 0.45f, EASE_OUT); else if (t->to > 0 && (y > SB_H || y < -ch || x > SB_W || x < -cwid)) tween_set(t, 0); /* (reset only fully off the screen: scrolled back up, the cards went at once while still in view) */ tween_tick(t, phDt); k = t->v; } /* each comes in as it slides into view */
       gfx_opacity_push(k); gfx_offset_push(40 * (1 - k), 0);
       float pk = press_hv(x, y, cwid, ch), sc = 1 - 0.02f * pk + 0.02f * phHv; gfx_scale_push(sc, sc, x + cwid / 2, y + ch / 2);
@@ -339,11 +339,12 @@ static void draw(void) { ph_fly_ready(&D.it);
   ph_drag(0, 0, SB_W, SB_H - INS_B - BAR_H, &D.v, 1); scroll_tick(&D.v);
   int wide = SB_W > SB_H; /* sideways (a tablet held flat), as on the TV: the picture fills the screen, the name, facts, pills and story on it */
   float y0 = -D.v.pos, coverH = SB_W * 9 / 16 + INS_T + 20; if (coverH > SB_H * 0.62f) coverH = SB_H * 0.62f; if (wide) coverH = SB_H; char buf[600];
-  const char *bg = sb_bg_mid(&D.it, buf, sizeof buf); GLuint tex = bg && *bg ? img_get_shaped(bg, (int)SB_W, (int)coverH, 0, wide ? 2 : 1) : 0; /* (sideways: the picture's own top kept, cut from the bottom only) */
+  const char *bg = sb_bg_mid(&D.it, buf, sizeof buf); GLuint tex = bg && *bg ? img_get_shaped(bg, (int)(SB_W + gfx_bleed(0) + gfx_bleed(1)), (int)coverH, 0, wide ? 2 : 1) : 0; /* (sideways: the picture's own top kept, cut from the bottom only) */
   float py = y0 * 0.5f; if (py > 0) py = 0;
-  if (!tex || !ph_picture(tex, 0, py, SB_W, coverH + (py < 0 ? 0 : 0), 0, WHITE_A(255))) ph_box(0, py, SB_W, coverH, 0);
+  if (!tex || !ph_picture(tex, -gfx_bleed(0), py, SB_W + gfx_bleed(0) + gfx_bleed(1), coverH, 0, WHITE_A(255))) ph_box(-gfx_bleed(0), py, SB_W + gfx_bleed(0) + gfx_bleed(1), coverH, 0);
   gfx_rrect_v(0, py + coverH * 0.3f, SB_W, coverH * 0.7f + 2, 0, col_alpha(PAGE | 0xff000000u, 0), PAGE | 0xff000000u);
   gfx_rrect_v(0, py, SB_W, INS_T + 100, 0, BLACK_A(120), BLACK_A(0));
+  if (wide && gfx_bleed(0) > 0) gfx_rect(-gfx_bleed(0), py, gfx_bleed(0), coverH, col_alpha(PAGE | 0xff000000u, 0.85f));
   if (wide) for (int q = 0; q < 8; q++) { float u0 = q / 8.0f, u1 = (q + 1) / 8.0f, e0 = 1 - u0 * u0 * (3 - 2 * u0), e1 = 1 - u1 * u1 * (3 - 2 * u1); gfx_rrect_h(SB_W * 0.66f * u0, py, SB_W * 0.66f * (u1 - u0), coverH, 0, col_alpha(PAGE | 0xff000000u, e0 * 0.85f), col_alpha(PAGE | 0xff000000u, e1 * 0.85f)); } /* a shade from the left that the words sit on */
   float y = wide ? y0 + INS_T + SB_H * (ph_tabw() ? 0.16f : 0.04f) : y0 + coverH - 70; /* (a phone sideways: from near the top, so its story is above the bar) */
   char lb[600]; const char *logo = sb_logo_of(&D.it, lb, sizeof lb); float lw = logo_w(), lh = lw * 0.36f, asp = 0;
@@ -411,7 +412,7 @@ static void draw(void) { ph_fly_ready(&D.it);
   if (!D.gotMeta) { for (int i = 0; i < 4; i++) ph_circle(PAD + i * 136 + 60, y + 60, 60); y += 170 + 20; } /* (their room while the details come) */
   else if (D.ncast) { /* the people: faces that slide sideways */
     int roles = 0; for (int i = 0; i < D.ncast; i++) if (D.role[i][0]) roles = 1; float g = ph_tk(), fw = 120 * g, fh = (roles ? 198 : 170) - 120 + fw, gap = 16 * g; /* (a tablet upright: faces grown as its rows) */ D.fv.max = D.ncast * (fw + gap) - gap + 2 * PAD - SB_W; scroll_tick(&D.fv); ph_drag(0, y, SB_W, fh, &D.fv, 0);
-    for (int i = 0; i < D.ncast; i++) { float x = PAD + i * (fw + gap) - D.fv.pos; if (x > SB_W || x + fw < 0) continue;
+    for (int i = 0; i < D.ncast; i++) { float x = PAD + i * (fw + gap) - D.fv.pos; if (x > SB_XR || x + fw < SB_XL) continue;
       GLuint ft = D.face[i][0] ? img_get_shaped(D.face[i], (int)fw, (int)fw, fw / 2, 2) : 0; if (!ft || !ph_picture(ft, x, y, fw, fw, fw / 2, WHITE_A(255))) { if (D.face[i][0] || D.faceGot < D.ncast) ph_circle(x + fw / 2, y + fw / 2, fw / 2); else { gfx_circle(x + fw / 2, y + fw / 2, fw / 2, SURF2); icon_draw("ph_user", x + fw / 2 - 26, y + fw / 2 - 26, 52, WHITE_A(90)); } }
       { int nl = text_draw_wrapped(D.cast[i], x + fw / 2, y + fw + 10, fw + 10, 2, F_TINY, 600, WHITE_A(200), 0, ALIGN_CENTER, 22); if (D.role[i][0]) text_draw(D.role[i], x + fw / 2, y + fw + 12 + (nl > 1 ? 2 : 1) * 22, F_TINY - 2, 500, TXT3, 0, fw + 10, ALIGN_CENTER); } /* the part they play, faint, one line */
       { float pk = press_hv(x, y, fw, fh); if (pk > 0) gfx_circle(x + fw / 2, y + fw / 2, fw / 2, WHITE_A((int)(40 * pk))); } hit_act(x, y, fw, fh, face_act, i, 0); }

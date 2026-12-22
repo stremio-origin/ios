@@ -142,6 +142,31 @@ static int is_pad(void) { return UIDevice.currentDevice.userInterfaceIdiom == UI
    window each time, never the device type or UIScreen: a fold resizes the app in the middle of a session */
 static int no_turn(void) { if (is_pad()) return 1; if (!gWin) return 0; CGSize b = gWin.bounds.size; return fmin(b.width, b.height) >= 600; } /* an iPad: the player never turns it (it plays upright too, and in any window) */
 int pplat_ipad(void) { return is_pad(); } /* (the words that name the device: ph_td) */
+int pplat_unfolded(void) { return !is_pad() && no_turn(); } /* (an iPhone Duo open; half of its screen, in Split View, is a phone's window) */
+/* an iPhone Duo half folded, the fold across the screen (as a small laptop): where the fold is in the window, in pixels
+   (iOS 27.1's "division"; it is active only while the phone is part open). Built with an older SDK: never */
+int pplat_fold(float *top, float *bottom) {
+#if __has_include(<UIKit/UIViewReservedRegion.h>)
+  if (gWin && !is_pad()) { if (@available(iOS 27.1, *)) { CGSize b = gWin.bounds.size;
+    for (UIViewReservedRegion *r in [gWin reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) { CGRect f = r.frame; if (!r.isActive || f.size.width < b.width * 0.8 || f.size.height > b.height * 0.4) continue;
+      extern float ios_draw_scale(void); float k = ios_draw_scale(); *top = (float)f.origin.y * k; *bottom = (float)CGRectGetMaxY(f) * k; return 1; } } }
+#endif
+  (void)top; (void)bottom; return 0; }
+/* Opened, closed or turned, an iPhone Duo gives the app another size; the window and the drawing's view follow by
+   themselves, but now and then one of them kept the size before (the page in a corner, the rest of the screen black).
+   Looked at ten times a second: wrong twice running, it is put right, and the page is laid out again (main.c sees the
+   drawing's new size) */
+void pplat_fill_scene(void) { static int off; UIWindowScene *ws = gWin.windowScene; if (!ws || !gVC.isViewLoaded || ws.activationState == UISceneActivationStateBackground) { off = 0; return; }
+  CGSize s = ws.coordinateSpace.bounds.size, w = gWin.bounds.size, v = gVC.view.bounds.size; if (s.width < 1 || s.height < 1) return;
+  int bw = fabs(w.width - s.width) > 0.5 || fabs(w.height - s.height) > 0.5, bv = fabs(v.width - s.width) > 0.5 || fabs(v.height - s.height) > 0.5; if (!bw && !bv) { off = 0; return; } if (++off < 2) return; off = 0;
+  static int told; if (told++ < 20) fprintf(stderr, "[ios] the scene is %.0fx%.0f, the window %.0fx%.0f, its view %.0fx%.0f: put right\n", s.width, s.height, w.width, w.height, v.width, v.height);
+  if (bw) gWin.frame = CGRectMake(0, 0, s.width, s.height); if (gVC.view.superview) gVC.view.frame = gVC.view.superview.bounds; else gVC.view.frame = gWin.bounds; [gVC.view setNeedsLayout]; [gVC.view layoutIfNeeded]; }
+int pplat_rail(float *top, float *bottom) { /* iOS 27.1's own answer: a bar's region at the side the system stands its bars on */
+#if __has_include(<UIKit/UIVerticalBarEdge.h>)
+  if (gVC.isViewLoaded) { if (@available(iOS 27.1, *)) { UIEdgeInsets s = gWin.safeAreaInsets; UIView *v = gVC.view; UIEdgeInsets e = [v edgeInsetsForLayoutRegion:[UIViewLayoutRegion layoutRegionForBarOnEdge:s.right >= s.left ? UIRectEdgeRight : UIRectEdgeLeft extent:64]];
+    if (e.top > 40 && e.top < v.bounds.size.height * 0.5) { extern float ios_draw_scale(void); float k = ios_draw_scale(); *top = (float)e.top * k; *bottom = (float)fmax(e.bottom, s.bottom) * k; return 1; } } }
+#endif
+  (void)top; (void)bottom; return 0; }
 int pplat_tablet_device(void) { return no_turn(); } /* (phone.c: the player's iPad layout, whatever the window's size) */
 static void ios_turn_landscape(int tries) API_AVAILABLE(ios(16.0));
 static void push_back(void) { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.keysym.sym = SDLK_AC_BACK; e.key.keysym.scancode = SDL_SCANCODE_AC_BACK; SDL_PushEvent(&e); e.type = SDL_KEYUP; e.key.state = SDL_RELEASED; SDL_PushEvent(&e); }
@@ -198,7 +223,7 @@ static int touch_watch(void *ud, SDL_Event *e) { (void)ud;
    fewer, nor under 1.5 on any; room to spare for four seconds steps it back up. A fast phone stays sharp, an old one
    stays smooth. ---- */
 static float drawScale; /* 0: not set yet (the screen's own) */
-float ios_draw_scale(void) { return drawScale > 0 ? drawScale : (float)UIScreen.mainScreen.nativeScale; }
+float ios_draw_scale(void) { if (drawScale > 0) return drawScale; float k = gVC ? (float)gVC.view.contentScaleFactor : 0; return k > 0 ? k : (float)UIScreen.mainScreen.nativeScale; } /* (the view's own once it is up: an iPhone Duo's two screens have different scales, and the drawing keeps the one it was made with) */
 static void draw_scale_set(float k) {
   UIView *v = gVC.view; if (!v || fabsf(k - ios_draw_scale()) < 0.01f) return;
   float was = ios_draw_scale(); drawScale = k; v.contentScaleFactor = k; [v setNeedsLayout]; [v layoutIfNeeded];
@@ -327,6 +352,7 @@ int plat_panel_lines(void) { CGRect r = UIScreen.mainScreen.nativeBounds; return
 /* ---- the phone's part ---- */
 float pplat_density(void) { return ios_draw_scale(); } /* pixels a point (of the drawing: see "the drawing's resolution"): a point is Android's dp */
 void pplat_insets_lr(float *left, float *right) { *left = 0; *right = 0; if (!gWin) return; UIEdgeInsets s = gWin.safeAreaInsets; CGFloat k = ios_draw_scale(); *left = (float)(s.left * k); *right = (float)(s.right * k); } /* each side on its own: on a foldable they differ (a camera on one edge) */
+CGRect ios_page_rect(void) { if (!gWin) return CGRectZero; CGRect b = gWin.bounds; int l, r; phone_sides(&l, &r); CGFloat k = ios_draw_scale(); if (k <= 0) return b; return CGRectMake(l / k, 0, b.size.width - (l + r) / k, b.size.height); } /* where the page is in the window, in points: all of it, but for a foldable's strip */
 void pplat_insets(float *top, float *bottom) { *top = 0; *bottom = 0; if (!gWin) return;
   UIEdgeInsets s = gWin.safeAreaInsets; CGFloat k = ios_draw_scale(); *top = (float)(s.top * k); *bottom = (float)(s.bottom * k); }
 int pplat_hw_keyboard(void) { if (@available(iOS 14.0, *)) return GCKeyboard.coalescedKeyboard != nil; return 0; } /* a hardware keyboard attached (a Magic Keyboard, a Bluetooth one) */

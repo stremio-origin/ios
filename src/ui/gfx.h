@@ -33,6 +33,8 @@ typedef struct { float x, y, w, h; } SbRect;
 static inline SbRect rect(float x, float y, float w, float h) { SbRect r = { x, y, w, h }; return r; }
 
 int  gfx_init(int surfaceW, int surfaceH);
+void gfx_sides(int left, int right); /* the screen's pixels left and right of the page (under a foldable's bars); before gfx_resize, which takes the whole surface */
+float gfx_bleed(int right); /* those, in layout units: a row of cards goes on under the bars that far */
 void gfx_resize(int surfaceW, int surfaceH);
 void gfx_begin(uint32_t clear);   /* clears to the colour (alpha included: the video shows through alpha 0) */
 void gfx_end(void);               /* flushes what is left */

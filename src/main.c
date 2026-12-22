@@ -167,7 +167,7 @@ __attribute__((noinline)) static void crash_deep(int n) { volatile int *z = (vol
 static struct { int f; SDL_Event e; } SE[256]; static int nSE;
 static void script_ev(int f, const SDL_Event *e) { if (nSE < 256) { SE[nSE].f = f; SE[nSE].e = *e; nSE++; } }
 static void script_mouse(int f, int type, int button, float x, float y) { extern float sb_layout_w, sb_layout_h; int ww = 1, wh = 1; SDL_Window *wn = SDL_GL_GetCurrentWindow(); if (wn) SDL_GetWindowSize(wn, &ww, &wh);
-  SDL_Event e; memset(&e, 0, sizeof e); e.type = type; int px = (int)(x / sb_layout_w * ww), py = (int)(y / sb_layout_h * wh);
+  SDL_Event e; memset(&e, 0, sizeof e); e.type = type; extern float phone_win_nx(float nx); int px = (int)(phone_win_nx(x / sb_layout_w) * ww), py = (int)(y / sb_layout_h * wh);
   if (type == SDL_MOUSEMOTION) { e.motion.which = SCRIPT_MOUSE; e.motion.x = px; e.motion.y = py; } else { e.button.which = SCRIPT_MOUSE; e.button.button = (Uint8)button; e.button.x = px; e.button.y = py; e.button.state = type == SDL_MOUSEBUTTONDOWN; } script_ev(f, &e); }
 static void script_tokens(const char *c, int frame) { float x0, y0, x1, y1; extern float sb_layout_w, sb_layout_h;
   if (!strncmp(c, "mmove ", 6) && sscanf(c + 6, "%f %f", &x0, &y0) == 2) { for (int i = 0; i < 6; i++) script_mouse(frame + i, SDL_MOUSEMOTION, 0, x0 - 30 + 6 * i, y0 - 20 + 4 * i); script_mouse(frame + 6, SDL_MOUSEMOTION, 0, x0, y0); return; } /* (it arrives, as a hand moves it) */
@@ -184,7 +184,7 @@ static void script_events(int frame) { for (int i = 0; i < nSE; i++) if (SE[i].f
 static struct { int f, type; float x, y; } SF[256]; static int nSF;
 static void script_finger(int f, int type, float x, float y) { if (nSF < 256) { SF[nSF].f = f; SF[nSF].type = type; SF[nSF].x = x; SF[nSF].y = y; nSF++; } }
 static void bf_status(const char *t, void *ud) { (void)t; (void)ud; } static void bf_done(const Stream *st, const BestRate *r, void *ud) { (void)r; (void)ud; fprintf(stderr, "[bestfor] picked: %s\n", st ? (st->p2p ? "a torrent" : "a direct link") : "nothing"); }
-static void script_fingers(int frame) { for (int i = 0; i < nSF; i++) if (SF[i].f == frame) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SF[i].type; e.tfinger.fingerId = 7; extern float sb_layout_w, sb_layout_h; e.tfinger.x = SF[i].x / sb_layout_w; e.tfinger.y = SF[i].y / sb_layout_h; e.tfinger.timestamp = SDL_GetTicks(); SDL_PushEvent(&e); fprintf(stderr, "[script] finger %d at %.0f,%.0f of %.0fx%.0f\n", SF[i].type, SF[i].x, SF[i].y, (double)sb_layout_w, (double)sb_layout_h); } }
+static void script_fingers(int frame) { for (int i = 0; i < nSF; i++) if (SF[i].f == frame) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SF[i].type; e.tfinger.fingerId = 7; extern float sb_layout_w, sb_layout_h; extern float phone_win_nx(float nx); e.tfinger.x = phone_win_nx(SF[i].x / sb_layout_w); e.tfinger.y = SF[i].y / sb_layout_h; e.tfinger.timestamp = SDL_GetTicks(); SDL_PushEvent(&e); fprintf(stderr, "[script] finger %d at %.0f,%.0f of %.0fx%.0f\n", SF[i].type, SF[i].x, SF[i].y, (double)sb_layout_w, (double)sb_layout_h); } }
 #endif
 static void run_script(const char *script, int frame) {
   if (!script) return;

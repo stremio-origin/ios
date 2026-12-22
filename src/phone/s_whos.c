@@ -187,7 +187,7 @@ static void draw_edit(float a) {
   text_draw(T("Face"), PAD + 8, y, F_SMALL, 800, col_alpha(TXT3, a), 0.6f, 0, ALIGN_START); y += 46;
   W.fsY = y; { float d = 112, gap = 18, rw = FACE_STARTERS * (d + gap) - gap + 2 * PAD; W.fs.max = fmaxf(0, rw - SB_W); ph_drag(0, y - 10, SB_W, d + 20, &W.fs, 0); scroll_tick(&W.fs);
     gfx_clip_push(0, y - 12, SB_W, d + 24);
-    for (int g = 0; g < FACE_STARTERS; g++) { float cx = PAD + d / 2 + g * (d + gap) - W.fs.pos, ccy = y + d / 2; if (cx < -d || cx > SB_W + d) continue;
+    for (int g = 0; g < FACE_STARTERS; g++) { float cx = PAD + d / 2 + g * (d + gap) - W.fs.pos, ccy = y + d / 2; if (cx < SB_XL - d || cx > SB_XR + d) continue;
       int on = face_kind(W.seed) == face_kind(face_starters[g]); if (on) gfx_ring_out(cx - d / 2, ccy - d / 2, d, d, d / 2, 4, col_alpha(ACC, a));
       face_draw(face_starters[g], W.pal, cx, ccy, d, NULL, a); hit_act(cx - d / 2, ccy - d / 2, d, d, ed_face, g, 0); }
     gfx_clip_pop(); y += d + 40; }
